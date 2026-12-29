@@ -36,12 +36,20 @@ enum class PlaybackBackgroundStyle {
     DYNAMIC_FLOW,
 }
 
+/** AliveSmusic-style playback weather overlay. */
+enum class PlayerWeatherMode {
+    NONE,
+    SNOW,
+    RAIN,
+}
+
 /** Selects the clip shape used for playback artwork. */
 enum class CoverShape {
     DEFAULT,
     ROUNDED_RECT,
     CIRCLE,
     IMMERSIVE,
+    IOS,
 }
 
 /** Selects the dynamic-flow appearance independently of the app theme. */
@@ -88,6 +96,12 @@ enum class BottomBarStyle {
 
     val supportsSmallPlayerBar: Boolean
         get() = this != GLASS
+}
+
+enum class BottomBarLabelMode {
+    ICON_ONLY,
+    TEXT_ONLY,
+    ICON_AND_TEXT,
 }
 
 internal fun availableBottomBarStyle(style: BottomBarStyle, glassSupported: Boolean): BottomBarStyle =
@@ -227,6 +241,9 @@ data class AppSettings(
     val transientAudioFocusBehavior: TransientAudioFocusBehavior = TransientAudioFocusBehavior.DUCK,
     val equalizerGains: List<Float> = List(10) { 0f },
     val replayGainEnabled: Boolean = DEFAULT_REPLAY_GAIN_ENABLED,
+    /** 双极性人声分离强度 0..1：0.5=原声，>0.5=去人声留伴奏，<0.5=去伴奏留人声。 */
+    val vocalMixStrength: Float = 0.5f,
+    val playerWeatherMode: PlayerWeatherMode = PlayerWeatherMode.NONE,
     val autoPlayOnStart: Boolean = false,
     val terminateOnTaskRemoved: Boolean = false,
     val showNotificationPlaybackModeButton: Boolean = true,
@@ -276,6 +293,9 @@ data class AppSettings(
     val hiddenTrackUris: Set<String> = emptySet(),
     val playlistSortConfigs: Map<String, PlaylistSortConfig> = emptyMap(),
     val selectedBottomBarStyle: BottomBarStyle? = null,
+    val bottomBarLabelMode: BottomBarLabelMode = BottomBarLabelMode.ICON_AND_TEXT,
+    val homeCardOrder: List<String> = HomeCards.DEFAULT_ORDER,
+    val homeCardHidden: Set<String> = emptySet(),
 ) {
     /** Backwards-compatible derived flag; only the circular shape crops playback artwork. */
     val circularArtwork: Boolean
@@ -289,4 +309,39 @@ data class AppSettings(
 
     val bottomBarStyle: BottomBarStyle
         get() = selectedBottomBarStyle ?: BottomBarStyle.GLASS
+}
+
+/** Stable identifiers for customizable home cards. */
+object HomeCards {
+    const val HERO_DAILY = "hero_daily"
+    const val HERO_ROAM = "hero_roam"
+    const val DRAGON_BALL = "dragon_ball"
+    const val STYLES = "styles"
+    const val PLAYLISTS = "playlists"
+    const val SONGS = "songs"
+    const val CHARTS = "charts"
+    const val RADIO = "radio"
+    const val PODCASTS = "podcasts"
+
+    val DEFAULT_ORDER = listOf(
+        HERO_DAILY, HERO_ROAM, DRAGON_BALL, STYLES, PLAYLISTS, SONGS, CHARTS, RADIO, PODCASTS,
+    )
+
+    val TITLES = mapOf(
+        HERO_DAILY to "每日推荐",
+        HERO_ROAM to "私人漫游",
+        DRAGON_BALL to "快捷入口",
+        STYLES to "风格标签",
+        PLAYLISTS to "推荐歌单",
+        SONGS to "推荐歌曲",
+        CHARTS to "排行榜",
+        RADIO to "歌曲电台",
+        PODCASTS to "热门播客",
+    )
+
+    fun resolveOrder(stored: String?): List<String> {
+        if (stored.isNullOrBlank()) return DEFAULT_ORDER
+        val parsed = stored.split(',').map { it.trim() }.filter { it in TITLES }
+        return (parsed + DEFAULT_ORDER.filter { it !in parsed }).distinct()
+    }
 }

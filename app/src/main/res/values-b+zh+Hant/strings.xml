@@ -22,7 +22,7 @@
     <string name="playlist_remove_selected_message">確定移除已選的%1$d首歌曲嗎?</string>
     <string name="playlist_remove_selected_cancel">取消</string>
     <string name="playlist_remove_selected_confirm">確認</string>
-    <string name="app_name">弥乐 Miuix</string>
+    <string name="app_name">呜噜</string>
 
     <string name="navigation_home">首頁</string>
     <string name="navigation_music">歌曲</string>
@@ -192,7 +192,7 @@
 
     <string name="no_track_selected">未選擇歌曲</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">弥乐 Miuix</string>
+    <string name="mini_player_title">Miuix</string>
     <string name="mini_player_empty">目前沒有播放音樂</string>
     <string name="play">播放</string>
     <string name="pause">暫停</string>
@@ -582,4 +582,12 @@
     <string name="welcome_continue">繼續</string>
     <string name="lyrics_advance">提前換行</string>
     <string name="lyrics_advance_summary">逐字歌詞最多提前 2 秒切換到下一行，逐字動畫保持原時序（多主唱歌詞不受影響）</string>
+    <string name="widget_music_label">音樂播放器</string>
+    <string name="widget_music_description">2×2 桌面音樂播放器，支援播放控制</string>
+    <string name="widget_music_empty_title">嗚嚕</string>
+    <string name="widget_music_empty_artist">未播放</string>
+    <string name="widget_music_artwork_desc">專輯封面</string>
+    <string name="widget_music_previous_desc">上一首</string>
+    <string name="widget_music_play_desc">播放或暫停</string>
+    <string name="widget_music_next_desc">下一首</string>
 </resources>

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.milu.music.R
 import com.milu.music.model.AppSettings
 import com.milu.music.model.TransientAudioFocusBehavior
+import com.milu.music.model.PlayerWeatherMode
 import com.milu.music.ui.screen.playback.AudioPlaybackPreferences
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -55,6 +56,7 @@ internal fun AudioOutputScreen(
     onPlaybackSpeedChange: (Float) -> Unit,
     onHighPrecisionOutputChange: (Boolean) -> Unit,
     onPlaybackPauseFadeChange: (Boolean) -> Unit,
+    onPlayerWeatherModeChange: (PlayerWeatherMode) -> Unit = {},
     trackTransitionPreferences: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -111,10 +113,10 @@ internal fun AudioOutputScreen(
                         SwitchPreference(
                             title = stringResource(R.string.settings_audio_focus_title),
                             summary = stringResource(R.string.settings_audio_focus_summary),
-                            checked = audioFocus,
+                            checked = !audioFocus,
                             onCheckedChange = {
-                                audioFocus = it
-                                onAudioFocusEnabledChange(it)
+                                audioFocus = !it
+                                onAudioFocusEnabledChange(!it)
                             },
                         )
                         OverlayDropdownPreference(
@@ -171,6 +173,21 @@ internal fun AudioOutputScreen(
                             highPrecisionOutput = highPrecisionOutput,
                             onPlaybackSpeedChange = onPlaybackSpeedChange,
                             onHighPrecisionOutputChange = onHighPrecisionOutputChange,
+                        )
+                        val weatherModes = PlayerWeatherMode.entries
+                        val weatherLabels = listOf(
+                            stringResource(R.string.player_weather_none),
+                            stringResource(R.string.player_weather_snow),
+                            stringResource(R.string.player_weather_rain),
+                        )
+                        OverlayDropdownPreference(
+                            title = stringResource(R.string.player_weather_title),
+                            summary = stringResource(R.string.player_weather_summary),
+                            items = weatherLabels,
+                            selectedIndex = weatherModes.indexOf(settings.playerWeatherMode),
+                            onSelectedIndexChange = { index ->
+                                weatherModes.getOrNull(index)?.let(onPlayerWeatherModeChange)
+                            },
                         )
                     }
                 }

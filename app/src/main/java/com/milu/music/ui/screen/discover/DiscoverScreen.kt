@@ -27,10 +27,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Velocity
@@ -215,7 +217,7 @@ internal fun DiscoverCategoryTabBar(
         modifier = modifier
             .fillMaxWidth()
             .nestedScroll(TabRowHorizontalEdgeGuard)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = PlaylistGridHorizontalPadding)
             .padding(top = 4.dp, bottom = 10.dp),
     ) {
         TabRow(
@@ -253,8 +255,14 @@ internal fun DiscoverScreen(
         snapAnimationSpec = PagerNavigationSpringSpec,
     )
 
-    LaunchedEffect(pagerState, state) {
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pagerState, state, haptics) {
+        var lastPage = pagerState.currentPage
         snapshotFlow { pagerState.currentPage }.collect { page ->
+            if (page != lastPage) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                lastPage = page
+            }
             val target = categories.getOrNull(page) ?: return@collect
             state.select(target, debounce = true)
         }

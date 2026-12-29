@@ -57,6 +57,7 @@ import com.milu.music.model.SleepTimerState
 import com.milu.music.model.ThemeMode
 import com.milu.music.model.effectiveThemeMode
 import com.milu.music.model.PLAYBACK_SPEED_VALUES
+import com.milu.music.widget.WuluMusicWidget
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CancellationException
@@ -143,6 +144,8 @@ class PlaybackService : MediaSessionService() {
     private val deckReplayGains = mutableMapOf<Player, PlaybackReplayGain>()
     private val deckStemMixers = mutableMapOf<Player, TransitionStemMixer>()
     private val deckFloatOutputs = mutableMapOf<Player, Boolean>()
+    private val deckVocalProcessors = mutableMapOf<Player, com.milu.music.playback.vocalsep.VocalSeparationProcessor?>()
+    @Volatile private var vocalMixStrength = 0.5f
     private var replayGainEnabled = false
     private val startupReplayGain by lazy { createReplayGain() }
     private val replayGain get() = activePlayer?.let { deckReplayGains[it] } ?: startupReplayGain
@@ -300,6 +303,15 @@ class PlaybackService : MediaSessionService() {
                     events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
                     events.contains(Player.EVENT_REPEAT_MODE_CHANGED),
             )
+            if (events.containsAny(
+                    Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_MEDIA_METADATA_CHANGED,
+                    Player.EVENT_PLAYBACK_STATE_CHANGED,
+                )
+            ) {
+                WuluMusicWidget.broadcastState(this@PlaybackService, player)
+            }
         }
     }
     private val mediaSessionCallback = object : MediaSession.Callback {
@@ -536,6 +548,50 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            WuluMusicWidget.ACTION_TOGGLE,
+            WuluMusicWidget.ACTION_NEXT,
+            WuluMusicWidget.ACTION_PREVIOUS,
+            WuluMusicWidget.ACTION_REQUEST_STATE -> {
+                handleWidgetIntent(intent)
+                return START_NOT_STICKY
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun handleWidgetIntent(intent: Intent) {
+        val player = activePlayer
+        when (intent.action) {
+            WuluMusicWidget.ACTION_TOGGLE -> {
+                if (player == null) {
+                    WuluMusicWidget.render(this, Intent(WuluMusicWidget.ACTION_REFRESH))
+                    return
+                }
+                if (player.isPlaying) {
+                    playbackAudioFocus.onUserPause()
+                    player.pause()
+                } else {
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                }
+            }
+            WuluMusicWidget.ACTION_NEXT -> player?.let { widgetSkip(it, 1) }
+            WuluMusicWidget.ACTION_PREVIOUS -> player?.let { widgetSkip(it, -1) }
+            WuluMusicWidget.ACTION_REQUEST_STATE -> {
+                if (player != null) WuluMusicWidget.broadcastState(this, player)
+                else WuluMusicWidget.render(this, Intent(WuluMusicWidget.ACTION_REFRESH))
+            }
+        }
+    }
+
+    private fun widgetSkip(player: Player, direction: Int) {
+        val target = player.adjacentMediaItemIndex(direction) ?: return
+        player.seekToDefaultPosition(target)
+        player.play()
+    }
+
     override fun onCreate() {
         super.onCreate()
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
@@ -565,9 +621,21 @@ class PlaybackService : MediaSessionService() {
         }
         replayGainEnabled = startupSettings.replayGainEnabled
         equalizerGains = startupSettings.equalizerGains
+        vocalMixStrength = startupSettings.vocalMixStrength
+        // PEACE-MUSIC MSS/TFLite 人声分离：模型探测与强度恢复。每台 ExoPlayer 各自持有独立引擎。
+        com.milu.music.playback.vocalsep.VocalSepManager.init(this) { available ->
+            if (available) com.milu.music.playback.vocalsep.VocalSepManager.applyStrength(vocalMixStrength)
+        }
         serviceScope.launch {
             settingsRepository.settings.map { it.equalizerGains }.distinctUntilChanged()
                 .collect { equalizerGains = it }
+        }
+        serviceScope.launch {
+            settingsRepository.settings.map { it.vocalMixStrength }.distinctUntilChanged()
+                .collect { strength ->
+                    vocalMixStrength = strength
+                    com.milu.music.playback.vocalsep.VocalSepManager.applyStrength(strength)
+                }
         }
         notificationThemeMode = startupSettings.themeMode
         updateNotificationArtworkTheme(resources.configuration)
@@ -770,6 +838,8 @@ class PlaybackService : MediaSessionService() {
         mediaSession = null
         colorOsLyricsPlayer = null
         (application as MeloxApplication).fairMemoryManager.savePlayback = null
+        com.milu.music.playback.vocalsep.VocalSepManager.release()
+        deckVocalProcessors.clear()
         super.onDestroy()
     }
 
@@ -842,14 +912,35 @@ class PlaybackService : MediaSessionService() {
         val gain = createReplayGain()
         lateinit var deck: ExoPlayer
         val mixer = TransitionStemMixer()
-        val renderersFactory = PrecisionRenderersFactory(this, highPrecision, { gain.multiplier }, { equalizerGains }, mixer) { active ->
-            serviceScope.launch {
-                if (::trackTransitions.isInitialized && deck in deckReplayGains) {
-                    deckFloatOutputs[deck] = active
-                    if (deck === activePlayer) setFloatOutputActive(active)
+        val vocalProcessors = ArrayList<com.milu.music.playback.vocalsep.VocalSeparationProcessor>(1)
+        val renderersFactory = PrecisionRenderersFactory(
+            context = this,
+            highPrecisionEnabled = highPrecision,
+            replayGainMultiplier = { gain.multiplier },
+            equalizerGains = { equalizerGains },
+            stemMixer = mixer,
+            onFloatOutputChanged = { active ->
+                serviceScope.launch {
+                    if (::trackTransitions.isInitialized && deck in deckReplayGains) {
+                        deckFloatOutputs[deck] = active
+                        if (deck === activePlayer) setFloatOutputActive(active)
+                    }
                 }
-            }
-        }
+            },
+            createVocalSeparationProcessor = {
+                com.milu.music.playback.vocalsep.VocalSeparationProcessor(
+                    com.milu.music.playback.vocalsep.VocalSepManager.engineProvider(),
+                    onUnavailable = { reason -> android.util.Log.w("VocalSep", "unavailable: $reason") },
+                    fallbackEngineProvider = com.milu.music.playback.vocalsep.VocalSepManager.cpuFallbackProvider(),
+                    onHardwareFallback = { backend, reason ->
+                        com.milu.music.playback.vocalsep.VocalSepManager.onHardwareFallback(backend, reason)
+                    },
+                ).also { processor ->
+                    com.milu.music.playback.vocalsep.VocalSepManager.attach(processor)
+                    vocalProcessors.add(processor)
+                }
+            },
+        )
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         deck = ExoPlayer.Builder(this, renderersFactory)
@@ -869,6 +960,7 @@ class PlaybackService : MediaSessionService() {
             .apply {
                 deckReplayGains[this] = gain
                 deckStemMixers[this] = mixer
+                deckVocalProcessors[this] = vocalProcessors.firstOrNull()
                 setWakeMode(C.WAKE_MODE_LOCAL)
                 addListener(playerListener)
                 val owner = this
@@ -903,6 +995,7 @@ class PlaybackService : MediaSessionService() {
                         reason: Int,
                     ) {
                         if (owner === activePlayer) {
+                            com.milu.music.playback.vocalsep.VocalSepManager.resetEngine()
                             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) trackTransitions.reset()
                             val restart = reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
                             listeningTransition = !snapshotRestorePending && restart
@@ -937,6 +1030,9 @@ class PlaybackService : MediaSessionService() {
         deckReplayGains.remove(deck)?.select(null)
         deckStemMixers.remove(deck)
         deckFloatOutputs.remove(deck)
+        deckVocalProcessors.remove(deck)?.let { processor ->
+            com.milu.music.playback.vocalsep.VocalSepManager.detach(processor)
+        }
         deck.release()
     }
 

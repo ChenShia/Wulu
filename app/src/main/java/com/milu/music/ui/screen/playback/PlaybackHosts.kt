@@ -79,9 +79,14 @@ internal fun FullPlayerHost(
     showLunaBeatEditor: Boolean,
     showSaltAudioEditor: Boolean,
     showSaltAudioAnalyzer: Boolean,
+    vocalMixStrength: Float = 0.5f,
+    onVocalMixStrengthChange: (Float) -> Unit = {},
+    playerWeatherMode: com.milu.music.model.PlayerWeatherMode =
+        com.milu.music.model.PlayerWeatherMode.NONE,
     onDismiss: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenComments: (Long) -> Unit = {},
     onAddToPlaylist: (MusicTrack) -> Unit,
     onGoToAlbum: (MusicTrack) -> Unit,
     onGoToArtist: (ArtistGroup) -> Unit,
@@ -185,6 +190,9 @@ internal fun FullPlayerHost(
         onAutoExtendSleepTimerChange = viewModel::setAutoExtendSleepTimer,
         playbackPauseFade = playbackPauseFade,
         onPlaybackPauseFadeChange = viewModel::setPlaybackPauseFade,
+        vocalMixStrength = vocalMixStrength,
+        onVocalMixStrengthChange = onVocalMixStrengthChange,
+        playerWeatherMode = playerWeatherMode,
         trackTransitionPreferences = {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             TrackTransitionPreferences(
@@ -198,6 +206,7 @@ internal fun FullPlayerHost(
         onCancelSleepTimer = viewModel::cancelSleepTimer,
         onAcknowledgeSleepTimerInterruption = viewModel::acknowledgeSleepTimerInterruption,
         onOpenQueue = onOpenQueue,
+        onOpenComments = onOpenComments,
         onAddToQueue = viewModel::insertIntoQueue,
         onAddToPlaylist = onAddToPlaylist,
         onGoToAlbum = onGoToAlbum,

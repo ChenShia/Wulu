@@ -390,6 +390,7 @@ internal fun QueueSheet(
     val itemCount = draftQueue.size
     OverlayBottomSheet(
         show = show,
+        modifier = Modifier.fillMaxHeight(0.52f),
         title = stringResource(R.string.playback_queue),
         insideMargin = DpSize(0.dp, 0.dp),
         startAction = {

@@ -80,5 +80,6 @@ fun createCloudServices(context: Context, backup: CloudAudioResolver? = null): C
         override val music: CloudMusicRepository = Music(api, auth, CoroutineScope(SupervisorJob() + Dispatchers.IO), artwork)
         override val audio: CloudAudioResolver = Audio(api, sessions, backup)
         override val lyrics: CloudLyricProvider = Lyrics(api, auth, artwork)
+        override val comments: CloudCommentRepository = Comments(sessions, transport)
     }
 }

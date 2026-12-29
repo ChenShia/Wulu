@@ -399,8 +399,16 @@ internal fun MiniPlayerLyrics(
             label = "miniLyricHandoff",
         ) { line ->
             if (line == null) {
-                Text(artist, modifier = Modifier.fillMaxWidth().padding(start = textStartPadding), style = style, color = color,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    artist,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = textStartPadding),
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             } else {
                 // Keep sampling an outgoing line until its handoff to the artist finishes.
                 val linePlayback = timedPlayback ?: playback.collectMiniLyricPlayback()

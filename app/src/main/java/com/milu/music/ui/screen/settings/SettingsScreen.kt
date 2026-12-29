@@ -39,6 +39,7 @@ import com.milu.music.asmr.AlistApiClient
 import com.milu.music.asmr.AsmrApiClient
 import com.milu.music.model.AppSettings
 import com.milu.music.model.BottomBarStyle
+import com.milu.music.model.BottomBarLabelMode
 import com.milu.music.model.ThemeMode
 import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.LazyColumn
@@ -85,6 +86,7 @@ fun SettingsScreen(
     liquidGlassSupported: Boolean,
     onBlurChange: (Boolean) -> Unit,
     onBottomBarStyleChange: (BottomBarStyle) -> Unit,
+    onBottomBarLabelModeChange: (BottomBarLabelMode) -> Unit,
     onOpenThemeSettings: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onOpenPlaybackBehavior: () -> Unit,
@@ -92,6 +94,7 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
     onOpenCloud: () -> Unit,
     onOpenLxSources: () -> Unit,
+    onOpenHomeCards: () -> Unit,
     onOpenListeningStatistics: () -> Unit,
     scrollBehavior: ScrollBehavior,
     modifier: Modifier = Modifier,
@@ -182,6 +185,18 @@ fun SettingsScreen(
         stringResource(R.string.settings_bottom_bar_ios_like),
         stringResource(R.string.settings_bottom_bar_original),
     )
+    val labelModes = remember {
+        listOf(
+            BottomBarLabelMode.ICON_ONLY,
+            BottomBarLabelMode.TEXT_ONLY,
+            BottomBarLabelMode.ICON_AND_TEXT,
+        )
+    }
+    val labelModeTexts = listOf(
+        stringResource(R.string.settings_bottom_bar_label_icon),
+        stringResource(R.string.settings_bottom_bar_label_text),
+        stringResource(R.string.settings_bottom_bar_label_both),
+    )
 
     LazyColumn(
         modifier = modifier
@@ -218,6 +233,19 @@ fun SettingsScreen(
                         },
                     ),
                 )
+                OverlayDropdownPreference(
+                    title = stringResource(R.string.settings_bottom_bar_label_title),
+                    startAction = { SettingsRowIcon(glassIcon) },
+                    entry = DropdownEntry(
+                        items = labelModes.mapIndexed { index, mode ->
+                            DropdownItem(
+                                text = labelModeTexts[index],
+                                selected = settings.bottomBarLabelMode == mode,
+                                onClick = { onBottomBarLabelModeChange(mode) },
+                            )
+                        },
+                    ),
+                )
                 SwitchPreference(
                     title = stringResource(R.string.settings_blur_title),
                     summary = stringResource(
@@ -237,6 +265,12 @@ fun SettingsScreen(
                     onClick = onOpenLyricsSettings,
                 )
                 LanguagePreference(startIcon = langIcon)
+                ArrowPreference(
+                    title = "自定义首页卡片",
+                    summary = "排序、隐藏或添加首页卡片",
+                    startAction = { SettingsRowIcon(statsIcon) },
+                    onClick = onOpenHomeCards,
+                )
             }
         }
 
@@ -276,100 +310,17 @@ fun SettingsScreen(
         }
         item(key = "source_space") {
             SettingsCard {
-                SwitchPreference(
-                    title = stringResource(R.string.asmr_space_title),
-                    summary = stringResource(
-                        if (asmrSpaceEnabled) R.string.asmr_space_active_summary else R.string.asmr_space_summary,
-                    ),
-                    startAction = { SettingsRowIcon(spaceIcon, active = asmrSpaceEnabled) },
-                    checked = asmrSpaceEnabled,
-                    onCheckedChange = onAsmrSpaceEnabledChange,
+                ArrowPreference(
+                    title = stringResource(R.string.cloud_title),
+                    startAction = { SettingsRowIcon(accountIcon) },
+                    onClick = onOpenCloud,
                 )
-                AnimatedVisibility(
-                    visible = !asmrSpaceEnabled,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-                ) {
-                    Column {
-                        ArrowPreference(
-                            title = stringResource(R.string.cloud_title),
-                            startAction = { SettingsRowIcon(accountIcon) },
-                            onClick = onOpenCloud,
-                        )
-                        ArrowPreference(
-                            title = stringResource(R.string.lx_sources_title),
-                            summary = stringResource(R.string.lx_sources_entry_summary),
-                            startAction = { SettingsRowIcon(sourceIcon) },
-                            onClick = onOpenLxSources,
-                        )
-                    }
-                }
-                AnimatedVisibility(
-                    visible = asmrSpaceEnabled,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-                ) {
-                    Column {
-                        OverlayDropdownPreference(
-                            items = mirrorOptions,
-                            selectedIndex = selectedMirrorIndex,
-                            title = stringResource(R.string.asmr_mirror_title),
-                            startAction = { SettingsRowIcon(spaceIcon) },
-                            onSelectedIndexChange = { index ->
-                                val picked = mirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
-                                if (picked == customMirrorLabel) {
-                                    editingAlistMirror = false
-                                    mirrorError = null
-                                    customMirrorState.setTextAndPlaceCursorAtEnd(asmrMirror)
-                                    showMirrorDialog = true
-                                } else {
-                                    app.asmrStore.setMirrorUrl(picked)
-                                }
-                            },
-                        )
-                        OverlayDropdownPreference(
-                            items = alistMirrorOptions,
-                            selectedIndex = selectedAlistMirrorIndex,
-                            title = stringResource(R.string.asmr_alist_mirror_title),
-                            startAction = { SettingsRowIcon(folderIcon) },
-                            onSelectedIndexChange = { index ->
-                                val picked = alistMirrorOptions.getOrNull(index) ?: return@OverlayDropdownPreference
-                                if (picked == customMirrorLabel) {
-                                    editingAlistMirror = true
-                                    mirrorError = null
-                                    customMirrorState.setTextAndPlaceCursorAtEnd(alistMirror)
-                                    showMirrorDialog = true
-                                } else {
-                                    app.asmrStore.setAlistMirrorUrl(picked)
-                                }
-                            },
-                        )
-                        SwitchPreference(
-                            title = stringResource(R.string.asmr_subtitle_only_title),
-                            summary = stringResource(R.string.asmr_subtitle_only_summary),
-                            startAction = { SettingsRowIcon(langIcon) },
-                            checked = asmrSubtitleOnly,
-                            onCheckedChange = onAsmrSubtitleOnlyChange,
-                        )
-                        ArrowPreference(
-                            title = stringResource(R.string.asmr_account_title),
-                            summary = asmrAccount?.let {
-                                stringResource(R.string.asmr_account_signed_in, it.username)
-                            } ?: stringResource(R.string.asmr_account_guest),
-                            startAction = { SettingsRowIcon(accountIcon) },
-                            onClick = {
-                                if (asmrAccount != null) {
-                                    showLogoutDialog = true
-                                } else {
-                                    loginError = null
-                                    userState.setTextAndPlaceCursorAtEnd("")
-                                    passState.setTextAndPlaceCursorAtEnd("")
-                                    showLoginDialog = true
-                                }
-                            },
-                        )
-                    }
-                }
+                ArrowPreference(
+                    title = stringResource(R.string.lx_sources_title),
+                    summary = stringResource(R.string.lx_sources_entry_summary),
+                    startAction = { SettingsRowIcon(sourceIcon) },
+                    onClick = onOpenLxSources,
+                )
             }
         }
 

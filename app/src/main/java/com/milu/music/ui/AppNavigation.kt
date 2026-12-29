@@ -58,9 +58,11 @@ internal enum class AppRoute {
     CLOUD_ALBUM_DETAIL,
     CLOUD_ARTIST_DETAIL,
     CLOUD_HOME_LIST,
+    CLOUD_FOLLOWED_ARTISTS,
     ASMR_WORK_DETAIL,
     ASMR_ALIST_DIR,
     ASMR_SCRIPT_VIEWER,
+    HOME_CARDS,
 }
 
 internal val AppRoute.isCloudLogin: Boolean

@@ -897,12 +897,17 @@ internal object LyricsParser {
                     )
                 }
             }
+            val resolvedWords = if (words.isEmpty()) {
+                rawLine.text?.let { synthesizeTimedWords(it, rawLine.startTimeMs, endTimeMs) }.orEmpty()
+            } else {
+                words
+            }
             LyricLine(
                 agent = rawLine.agent,
                 startTimeMs = rawLine.startTimeMs,
                 endTimeMs = endTimeMs,
-                text = rawLine.text,
-                words = words,
+                text = if (resolvedWords.isEmpty()) rawLine.text else null,
+                words = resolvedWords,
                 translation = rawLine.translation,
                 translations = rawLine.translations,
                 romanizations = rawLine.romanizations,
@@ -910,7 +915,7 @@ internal object LyricsParser {
                 key = rawLine.key,
                 songPart = rawLine.songPart,
                 language = rawLine.language,
-                hasWordTiming = rawLine.hasWordTiming,
+                hasWordTiming = rawLine.hasWordTiming || resolvedWords.isNotEmpty(),
             )
         }.filter { line -> line.displayText.isNotBlank() }
         if (lines.isEmpty()) return null

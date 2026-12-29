@@ -156,7 +156,9 @@ private fun buildCloudWords(
     lineStartMs: Long,
     lineEndMs: Long,
 ): List<LyricWord> {
-    if (line.words.isEmpty()) return emptyList()
+    if (line.words.isEmpty()) {
+        return synthesizeTimedWords(line.text, lineStartMs, lineEndMs)
+    }
     val result = ArrayList<LyricWord>(line.words.size)
     line.words.forEach { word ->
         val rawText = word.text
@@ -273,5 +275,76 @@ private fun alignAuxiliary(
             }
         }
     }
+    return result
+}
+
+private data class EstimatedToken(val text: String, val hasTrailingSpace: Boolean)
+
+/**
+ * Builds word-level timing for lines whose provider only supplies whole-line timestamps
+ * (e.g. NetEase songs without a YRC syllable track), so every song reveals word by word
+ * instead of jumping an entire line at once.
+ */
+internal fun synthesizeTimedWords(
+    text: String,
+    lineStartMs: Long,
+    lineEndMs: Long,
+): List<LyricWord> {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty() || lineEndMs <= lineStartMs) return emptyList()
+    val tokens = tokenizeEstimatedWords(trimmed)
+    if (tokens.isEmpty()) return emptyList()
+    val weights = tokens.map { token ->
+        (token.text.length.coerceAtLeast(1) + if (token.hasTrailingSpace) 1 else 0).toLong()
+    }
+    val totalWeight = weights.sum().coerceAtLeast(1L)
+    val span = lineEndMs - lineStartMs
+    var cursor = lineStartMs
+    return tokens.mapIndexed { index, token ->
+        val start = cursor.coerceAtMost(lineEndMs - 1L)
+        val end = if (index == tokens.lastIndex) {
+            lineEndMs
+        } else {
+            val slice = span * weights[index] / totalWeight
+            val maxEnd = maxOf(start + 1L, lineEndMs - (tokens.lastIndex - index).toLong())
+            (start + slice).coerceIn(start + 1L, maxEnd)
+        }
+        cursor = end
+        LyricWord(
+            startTimeMs = start,
+            endTimeMs = maxOf(end, start + 1L),
+            text = token.text,
+            hasTrailingSpace = token.hasTrailingSpace,
+        )
+    }
+}
+
+private fun tokenizeEstimatedWords(text: String): List<EstimatedToken> {
+    val result = ArrayList<EstimatedToken>()
+    val pending = StringBuilder()
+    fun flush() {
+        if (pending.isNotEmpty()) {
+            result += EstimatedToken(pending.toString(), false)
+            pending.clear()
+        }
+    }
+    for (char in text) {
+        when {
+            char.isWhitespace() -> {
+                flush()
+                if (result.isNotEmpty()) {
+                    val last = result.last()
+                    result[result.lastIndex] = last.copy(hasTrailingSpace = true)
+                }
+            }
+            char.code < 128 && (char.isLetterOrDigit() || char == '\'' || char == '-') ->
+                pending.append(char)
+            else -> {
+                flush()
+                result += EstimatedToken(char.toString(), false)
+            }
+        }
+    }
+    flush()
     return result
 }

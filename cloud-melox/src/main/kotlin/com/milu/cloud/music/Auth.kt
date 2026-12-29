@@ -4,6 +4,7 @@ import com.milu.cloud.api.*
 import kotlin.random.Random
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 
 internal class Auth(private val sessions: Sessions, private val transport: Transport) : CloudAuthRepository {
     override val state = sessions.state
@@ -108,7 +109,30 @@ internal class Auth(private val sessions: Sessions, private val transport: Trans
         val user = response.optJSONObject("profile") ?: throw CloudException(CloudError.LoginExpired)
         val id = user.optLong("userId")
         if (id <= 0) throw CloudException(CloudError.InvalidResponse)
-        return CloudAccount(id, user.optString("nickname"), user.optString("avatarUrl").takeIf { it.startsWith("https://") })
+        val detail = runCatching { transport.userDetail(id, cookie) }.getOrNull()
+        val profile = detail?.optJSONObject("profile")
+        return CloudAccount(
+            id = id,
+            nickname = user.optString("nickname"),
+            avatar = user.optString("avatarUrl").takeIf { it.startsWith("https://") },
+            signature = user.optString("signature").takeIf { it.isNotBlank() },
+            followingCount = profile?.intOrNull("follows"),
+            followerCount = profile?.intOrNull("followeds"),
+            listenSongs = detail?.intOrNull("listenSongs"),
+        )
+    }
+
+    private fun JSONObject.intOrNull(key: String): Int? =
+        if (has(key) && !isNull(key)) optInt(key).takeIf { it >= 0 } else null
+
+    override suspend fun refreshProfile() = authLock.withLock {
+        val revision = state.value.revision
+        val cookie = sessions.cookie(revision)
+        if (cookie.isEmpty()) return@withLock
+        val updated = profile(cookie)
+        sessions.update(revision) { old ->
+            old.map { session -> if (session.account.id == updated.id) Session(updated, session.cookie) else session }
+        }
     }
 
     override suspend fun switchAccount(accountId: Long) {

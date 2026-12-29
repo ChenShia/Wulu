@@ -21,7 +21,7 @@ import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.OverlayBottomSheet
 import com.milu.music.ui.component.overScrollVertical
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.glass.GlassCard as Card
+import com.milu.music.ui.screen.playlist.CodaLiquidGlassSheetCard as Card
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -56,6 +56,7 @@ internal fun QualitySettingsSheet(
         enableWindowDim = true,
         onDismissRequest = onDismiss,
         progressiveBlur = true,
+        codaLiquidGlass = true,
         scrollOffset = { scrollState.value.toFloat() },
     ) { headerPadding ->
         Column(

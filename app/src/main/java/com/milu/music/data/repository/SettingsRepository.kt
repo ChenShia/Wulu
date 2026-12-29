@@ -33,6 +33,8 @@ import com.milu.music.model.resolveStoredNavigationStyle
 import android.os.Build
 import com.milu.music.model.availableBottomBarStyle
 import com.milu.music.model.BottomBarStyle
+import com.milu.music.model.BottomBarLabelMode
+import com.milu.music.model.HomeCards
 import com.milu.music.model.DynamicColorSource
 import com.milu.music.model.CoverShape
 import com.milu.music.model.DynamicFlowStyle
@@ -43,6 +45,7 @@ import com.milu.music.model.PlaybackBackgroundStyle
 import com.milu.music.model.normalizePlaybackSpeed
 import com.milu.music.model.DEFAULT_REPLAY_GAIN_ENABLED
 import com.milu.music.model.ThemeMode
+import com.milu.music.model.PlayerWeatherMode
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -153,6 +156,10 @@ class SettingsRepository(context: Context) {
                 ?: TransientAudioFocusBehavior.DUCK,
             equalizerGains = List(10) { band -> preferences[Keys.EqualizerBands[band]]?.let { (it * 2).roundToInt().coerceIn(-12, 12) / 2f } ?: 0f },
             replayGainEnabled = preferences[Keys.ReplayGainEnabled] ?: DEFAULT_REPLAY_GAIN_ENABLED,
+            vocalMixStrength = preferences[Keys.VocalMixStrength]?.coerceIn(0f, 1f) ?: 0.5f,
+            playerWeatherMode = preferences[Keys.PlayerWeatherMode]
+                ?.let { enumValueOrDefault(it, PlayerWeatherMode.NONE) }
+                ?: PlayerWeatherMode.NONE,
             autoPlayOnStart = preferences[Keys.AutoPlayOnStart] ?: false,
             terminateOnTaskRemoved = preferences[Keys.TerminateOnTaskRemoved] ?: false,
             showNotificationPlaybackModeButton =
@@ -216,6 +223,12 @@ class SettingsRepository(context: Context) {
                 legacyStyle = preferences[Keys.BottomBarStyle],
                 floating = preferences[Keys.FloatingBottomBar],
             ).let { availableBottomBarStyle(it, Build.VERSION.SDK_INT >= 33) },
+            bottomBarLabelMode = preferences[Keys.BottomBarLabelMode]
+                ?.let { storedValue -> enumValueOrDefault(storedValue, BottomBarLabelMode.ICON_AND_TEXT) }
+                ?: BottomBarLabelMode.ICON_AND_TEXT,
+            homeCardOrder = HomeCards.resolveOrder(preferences[Keys.HomeCardOrder]),
+            homeCardHidden = (preferences[Keys.HomeCardHidden] ?: emptySet())
+                .filter { it in HomeCards.TITLES }.toSet(),
             blurEnabled = preferences[Keys.BlurEnabled] ?: true,
             smallPlayerBar = preferences[Keys.SmallPlayerBar] ?: false,
             immersiveMode = preferences[Keys.ImmersiveMode] ?: false,
@@ -418,6 +431,14 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[Keys.ReplayGainEnabled] = enabled }
     }
 
+    suspend fun setVocalMixStrength(strength: Float) {
+        dataStore.edit { it[Keys.VocalMixStrength] = strength.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setPlayerWeatherMode(mode: PlayerWeatherMode) {
+        dataStore.edit { it[Keys.PlayerWeatherMode] = mode.name }
+    }
+
     suspend fun setTerminateOnTaskRemoved(enabled: Boolean) {
         dataStore.edit { it[Keys.TerminateOnTaskRemoved] = enabled }
     }
@@ -592,6 +613,26 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    suspend fun setBottomBarLabelMode(mode: BottomBarLabelMode) {
+        dataStore.edit { preferences ->
+            preferences[Keys.BottomBarLabelMode] = mode.name
+        }
+    }
+
+    suspend fun setHomeCardOrder(order: List<String>) {
+        val normalized = HomeCards.resolveOrder(order.joinToString(","))
+        dataStore.edit { preferences ->
+            preferences[Keys.HomeCardOrder] = normalized.joinToString(",")
+        }
+    }
+
+    suspend fun setHomeCardHidden(hidden: Set<String>) {
+        val normalized = hidden.filter { it in HomeCards.TITLES }.toSet()
+        dataStore.edit { preferences ->
+            preferences[Keys.HomeCardHidden] = normalized
+        }
+    }
+
     suspend fun setBlurEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.BlurEnabled] = enabled
@@ -683,6 +724,8 @@ class SettingsRepository(context: Context) {
         val TransientAudioFocusBehavior = stringPreferencesKey("transient_audio_focus_behavior")
         val EqualizerBands = List(10) { androidx.datastore.preferences.core.floatPreferencesKey("equalizer_band_$it") }
         val ReplayGainEnabled = booleanPreferencesKey("replay_gain_enabled")
+        val VocalMixStrength = floatPreferencesKey("vocal_mix_strength")
+        val PlayerWeatherMode = stringPreferencesKey("player_weather_mode")
         val AutoPlayOnStart = booleanPreferencesKey("auto_play_on_start")
         val TerminateOnTaskRemoved = booleanPreferencesKey("terminate_on_task_removed")
         val ShowNotificationPlaybackModeButton =
@@ -725,6 +768,9 @@ class SettingsRepository(context: Context) {
         // Keep the existing key so saved external-format preferences apply to both sources.
         val LyricsFormatPriority = stringPreferencesKey("lyrics_sidecar_format_priority")
         val NavigationBarStyle = stringPreferencesKey("navigation_bar_style")
+        val BottomBarLabelMode = stringPreferencesKey("bottom_bar_label_mode")
+        val HomeCardOrder = stringPreferencesKey("home_card_order")
+        val HomeCardHidden = stringSetPreferencesKey("home_card_hidden")
         val BottomBarStyle = stringPreferencesKey("bottom_bar_style")
         val BlurEnabled = booleanPreferencesKey("blur_enabled")
         val FloatingBottomBar = booleanPreferencesKey("floating_bottom_bar")

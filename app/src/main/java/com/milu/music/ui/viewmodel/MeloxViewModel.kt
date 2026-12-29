@@ -24,6 +24,7 @@ import com.milu.music.data.playlist.reorderPlaylists
 import com.milu.music.model.AppSettings
 import com.milu.music.model.TransientAudioFocusBehavior
 import com.milu.music.model.BottomBarStyle
+import com.milu.music.model.BottomBarLabelMode
 import com.milu.music.model.DynamicColorSource
 import com.milu.music.model.LocalPlaylist
 import com.milu.music.model.LyricsFormatPriority
@@ -499,6 +500,24 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setBottomBarLabelMode(mode: BottomBarLabelMode) {
+        viewModelScope.launch {
+            settingsRepository.setBottomBarLabelMode(mode)
+        }
+    }
+
+    fun setHomeCardOrder(order: List<String>) {
+        viewModelScope.launch {
+            settingsRepository.setHomeCardOrder(order)
+        }
+    }
+
+    fun setHomeCardHidden(hidden: Set<String>) {
+        viewModelScope.launch {
+            settingsRepository.setHomeCardHidden(hidden)
+        }
+    }
+
     fun setBlurEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setBlurEnabled(enabled)
@@ -815,6 +834,14 @@ class MeloxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setReplayGainEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setReplayGainEnabled(enabled) }
+    }
+
+    fun setVocalMixStrength(strength: Float) {
+        viewModelScope.launch { settingsRepository.setVocalMixStrength(strength) }
+    }
+
+    fun setPlayerWeatherMode(mode: com.milu.music.model.PlayerWeatherMode) {
+        viewModelScope.launch { settingsRepository.setPlayerWeatherMode(mode) }
     }
 
     fun setAudioFocusEnabled(enabled: Boolean) {

@@ -49,14 +49,24 @@ internal class PrivateStore(context: Context) : SessionStore {
         return List(rows.length()) { i ->
             val row = rows.getJSONObject(i)
             Session(CloudAccount(row.getLong("id"), row.getString("name"),
-                row.optString("avatar").takeIf { it.isNotEmpty() }), row.getString("session"))
+                row.optString("avatar").takeIf { it.isNotEmpty() },
+                row.optString("signature").takeIf { it.isNotEmpty() },
+                followingCount = optCount(row, "following"),
+                followerCount = optCount(row, "followers"),
+                listenSongs = optCount(row, "listenSongs")), row.getString("session"))
         }
     }
+
+    private fun optCount(row: JSONObject, key: String): Int? =
+        if (row.has(key) && !row.isNull(key)) row.optInt(key) else null
 
     override fun write(sessions: List<Session>) {
         val data = JSONArray()
         for (s in sessions) data.put(JSONObject().put("id", s.account.id).put("name", s.account.nickname)
-            .put("avatar", s.account.avatar).put("session", s.cookie))
+            .put("avatar", s.account.avatar).put("signature", s.account.signature)
+            .put("following", s.account.followingCount).put("followers", s.account.followerCount)
+            .put("listenSongs", s.account.listenSongs)
+            .put("session", s.cookie))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         check(cipher.iv.size == 12)

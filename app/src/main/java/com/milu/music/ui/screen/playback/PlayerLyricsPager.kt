@@ -47,8 +47,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -76,6 +78,8 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -216,6 +220,23 @@ internal fun PlayerContentPager(
     retainArtworkPage: Boolean = false,
     incomingLyrics: LyricsUiState = lyrics,
 ) {
+    // Magnetic page snap: releases close to the next page are pulled in decisively
+    // with a spring, and a subtle haptic tick confirms the landing.
+    val magneticFling = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapAnimationSpec = spring(dampingRatio = 0.76f, stiffness = 420f, visibilityThreshold = 0.001f),
+        snapPositionalThreshold = 0.28f,
+    )
+    val pagerHaptic = LocalHapticFeedback.current
+    LaunchedEffect(pagerState) {
+        var previousSettled = pagerState.settledPage
+        snapshotFlow { pagerState.settledPage }.collect { settled ->
+            if (settled != previousSettled) {
+                previousSettled = settled
+                pagerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
     // Keep both pages once the lyrics have been reached. The first artwork opening
     // can prepare its transition frame without also laying out the offscreen list.
     var keepAdjacentPage by remember(pagerState) { mutableStateOf(pagerState.currentPage == 1) }
@@ -241,6 +262,7 @@ internal fun PlayerContentPager(
     )
     HorizontalPager(
         state = pagerState,
+        flingBehavior = magneticFling,
         userScrollEnabled = lyricsPagingEnabled,
         overscrollEffect = eventOverscrollEffect,
         modifier = modifier.clipToBounds(),

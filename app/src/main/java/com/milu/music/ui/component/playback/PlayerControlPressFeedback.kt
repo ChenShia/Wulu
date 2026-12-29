@@ -2,7 +2,6 @@ package com.milu.music.ui.component.playback
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -15,18 +14,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.isOutOfBounds
+import com.milu.music.ui.component.animation.MotionTokens
+import com.milu.music.ui.component.animation.rememberReducedMotion
 
 internal data class PlayerControlPressFeedback(
     val modifier: Modifier,
     val scale: State<Float>,
 )
 
+/** 39-button-press-and-hover (transitions.dev): 80ms dip, 150ms smooth-out release. */
 @Composable
-internal fun rememberPlayerControlPressFeedback(enabled: Boolean = true): PlayerControlPressFeedback {
+internal fun rememberPlayerControlPressFeedback(
+    enabled: Boolean = true,
+    pressedScale: Float = MotionTokens.ScaleMedium,
+): PlayerControlPressFeedback {
+    val reducedMotion = rememberReducedMotion()
     var pressed by remember { mutableStateOf(false) }
+    val targetPressed = enabled && pressed
     val scale = animateFloatAsState(
-        targetValue = if (enabled && pressed) 0.94f else 1f,
-        animationSpec = tween(if (pressed) 100 else 140, easing = LinearOutSlowInEasing),
+        targetValue = if (targetPressed) pressedScale else 1f,
+        animationSpec = if (reducedMotion) {
+            tween(0)
+        } else {
+            tween(
+                durationMillis = if (targetPressed) MotionTokens.DurationMicro else MotionTokens.DurationQuick,
+                easing = MotionTokens.EaseSmoothOut,
+            )
+        },
         label = "playerControlPressScale",
     )
     val modifier = Modifier.pointerInput(enabled) {

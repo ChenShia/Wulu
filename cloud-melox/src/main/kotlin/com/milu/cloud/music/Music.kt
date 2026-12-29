@@ -16,6 +16,7 @@ import com.milu.cloud.api.CloudMv
 import com.milu.cloud.api.CloudMusicRepository
 import com.milu.cloud.api.CloudPage
 import com.milu.cloud.api.CloudPlaylist
+import com.milu.cloud.api.CloudPlaylistInfo
 import com.milu.cloud.api.CloudStylePage
 import com.milu.cloud.api.CloudStyleTag
 import com.milu.cloud.api.CloudTrack
@@ -51,6 +52,56 @@ internal class Music(
     override val likedIds: StateFlow<Set<Long>> = _likedIds.asStateFlow()
     private val _likesRevision = MutableStateFlow<Long?>(null)
     override val likesRevision = _likesRevision.asStateFlow()
+    private val _subscribedAlbums = MutableStateFlow<List<CloudAlbum>>(emptyList())
+    override val subscribedAlbums: StateFlow<List<CloudAlbum>> = _subscribedAlbums.asStateFlow()
+
+    override suspend fun refreshSubscribedAlbums() {
+        val state = auth.state.value
+        if (state.active == null) {
+            _subscribedAlbums.value = emptyList()
+            return
+        }
+        val response = api.call(
+            "/api/album/sublist",
+            linkedMapOf("limit" to "100", "offset" to "0"),
+            state.revision,
+        )
+        val rows = response.optJSONArray("data")
+            ?: response.optJSONArray("albums")
+            ?: response.optJSONArray("subAlbums")
+            ?: JSONArray()
+        _subscribedAlbums.value = buildList {
+            val seen = mutableSetOf<Long>()
+            for (index in 0 until rows.length()) {
+                val album = parseAlbum(rows.optJSONObject(index) ?: continue) ?: continue
+                if (seen.add(album.id)) add(album)
+            }
+        }
+    }
+
+    override suspend fun setAlbumSubscribed(albumId: Long, subscribed: Boolean) {
+        if (albumId <= 0L) return
+        val state = auth.state.value
+        if (state.active == null) throw CloudException(CloudError.LoginExpired)
+        val path = if (subscribed) "/api/album/sub" else "/api/album/unsub"
+        api.call(
+            path,
+            linkedMapOf("id" to albumId.toString(), "t" to if (subscribed) "1" else "0"),
+            state.revision,
+        )
+        val current = _subscribedAlbums.value
+        _subscribedAlbums.value = if (subscribed) {
+            if (current.any { it.id == albumId }) current else current + CloudAlbum(
+                id = albumId, title = "", artist = "", cover = null,
+                publishTime = 0L, trackCount = 0,
+            )
+        } else current.filterNot { it.id == albumId }
+        try {
+            refreshSubscribedAlbums()
+        } catch (_: Exception) {
+            // Keep the optimistic subscription change even if the follow-up refresh fails.
+        }
+    }
 
     override suspend fun trackDetails(id: Long): CloudTrack? {
         if (id <= 0) return null
@@ -93,7 +144,64 @@ internal class Music(
             songCount = artist.optInt("musicSize", 0).coerceAtLeast(0),
             albumCount = artist.optInt("albumSize", 0).coerceAtLeast(0),
             hotSongs = parseTracks(response.optJSONArray("hotSongs")).distinctBy(CloudTrack::id),
+            followed = artist.optBoolean("followed", false),
         )
+    }
+
+    override suspend fun setArtistFollowed(artistId: Long, followed: Boolean) {
+        if (artistId <= 0L) return
+        val state = auth.state.value
+        if (state.active == null) throw CloudException(CloudError.LoginExpired)
+        api.call(
+            "/api/artist/sub",
+            linkedMapOf("artistId" to artistId.toString(), "t" to if (followed) "1" else "0"),
+            state.revision,
+        )
+    }
+
+    override suspend fun followedArtists(uid: Long, offset: Int, limit: Int): CloudPage<CloudArtist> {
+        if (uid <= 0L || offset < 0 || limit <= 0) return CloudPage(emptyList(), null)
+        val state = auth.state.value
+        if (state.active == null) throw CloudException(CloudError.LoginExpired)
+        val response = api.call(
+            "/api/user/getfollows/$uid",
+            linkedMapOf(
+                "offset" to offset.toString(),
+                "limit" to limit.coerceAtMost(100).toString(),
+                "order" to "true",
+            ),
+            state.revision,
+        )
+        val data = response.optJSONObject("data") ?: response
+        val rows = data.optJSONArray("follow")
+            ?: data.optJSONArray("follows")
+            ?: data.optJSONArray("artists")
+            ?: JSONArray()
+        val artists = ArrayList<CloudArtist>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val id = sequenceOf("id", "userId", "userid", "uid", "artistId")
+                .map { row.optLong(it, -1L) }
+                .firstOrNull { it > 0L }
+                ?: continue
+            val name = row.optCleanString("nickname")
+                ?: row.optCleanString("name")
+                ?: continue
+            val avatar = sequenceOf("avatarUrl", "picUrl", "img1v1Url", "cover")
+                .mapNotNull { row.optCleanString(it) }
+                .firstOrNull()
+                ?.let(::secureUrl)
+            artists += CloudArtist(
+                id = id,
+                name = name,
+                avatar = avatar,
+                description = row.optCleanString("signature")
+                    ?: row.optCleanString("briefDesc").orEmpty(),
+            )
+        }
+        val more = data.optBoolean("more", artists.size >= limit)
+        val nextOffset = if (more) offset + artists.size else null
+        return CloudPage(artists, nextOffset)
     }
 
     override suspend fun artistSongs(artistId: Long, offset: Int, limit: Int): CloudPage<CloudTrack> {
@@ -239,6 +347,17 @@ internal class Music(
                         throw cancelled
                     } catch (_: Exception) {
                         // Background account linkage must never crash the host scope.
+                    }
+                }
+                if (key == null) {
+                    _subscribedAlbums.value = emptyList()
+                } else if (shouldLoad) {
+                    try {
+                        refreshSubscribedAlbums()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Background album collection must never crash the host scope.
                     }
                 }
             }
@@ -1065,6 +1184,63 @@ internal class Music(
         val tracks = pageIds.mapNotNull(byId::get)
         val next = if (end < desiredIds.size) end else null
         return CloudPage(tracks, next)
+    }
+
+    override suspend fun playlistInfo(id: Long): CloudPlaylistInfo? {
+        if (id <= 0L) return null
+        val revision = auth.state.value.revision
+        val response = try {
+            api.call(
+                "/api/v6/playlist/detail",
+                linkedMapOf("id" to id.toString(), "n" to "1", "s" to "8"),
+                revision,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CloudException) {
+            if (error.error == CloudError.StaleSession) throw error
+            api.call("/api/playlist/detail", linkedMapOf("id" to id.toString()), revision)
+        }
+        val value = response.optJSONObject("playlist") ?: response.optJSONObject("result")
+            ?: return null
+        val creator = value.optJSONObject("creator")
+        val cover = sequenceOf("coverImgUrl", "picUrl", "coverUrl")
+            .mapNotNull { value.optCleanString(it) }
+            .firstOrNull()
+            ?.let(::secureUrl)
+        return CloudPlaylistInfo(
+            id = id,
+            title = value.optCleanString("name") ?: "未命名歌单",
+            cover = cover,
+            description = value.optCleanString("description").orEmpty(),
+            creatorName = creator?.optCleanString("nickname").orEmpty(),
+            creatorId = creator?.optLong("userId", -1L)?.takeIf { it > 0L },
+            createTime = value.optLong("createTime", 0L),
+            trackCount = value.optInt("trackCount", 0).coerceAtLeast(0),
+            subscribed = value.optBoolean("subscribed", false),
+        )
+    }
+
+    override suspend fun setPlaylistSubscribed(playlistId: Long, subscribed: Boolean) {
+        if (playlistId <= 0L) return
+        val state = auth.state.value
+        if (state.active == null) throw CloudException(CloudError.LoginExpired)
+        val params = linkedMapOf(
+            "id" to playlistId.toString(),
+            "t" to if (subscribed) "1" else "2",
+        )
+        if (subscribed) {
+            api.call("/api/playlist/subscribe", params, state.revision)
+        } else {
+            try {
+                api.call("/api/playlist/unsubscribe", params, state.revision)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: CloudException) {
+                if (error.error == CloudError.StaleSession) throw error
+                api.call("/api/playlist/subscribe", params, state.revision)
+            }
+        }
     }
 
     override suspend fun refreshLikes() {

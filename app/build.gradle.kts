@@ -52,7 +52,7 @@ val gitBranch = providers.environmentVariable("GITHUB_REF_NAME").orNull ?: gitRe
 val branchLabel = gitBranch.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "-")
 val buildTime = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"))
-val appVersionName = "2.2.1"
+val appVersionName = "2.2.13"
 val debugApkName = "MiluMiuix-$branchLabel-${gitSha.take(7)}-debug.apk"
 val releaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
     taskName.equals("assemble", ignoreCase = true) ||
@@ -103,7 +103,7 @@ android {
         applicationId = "com.milu.music"
         minSdk = 28
         targetSdk = 37
-        versionCode = 14
+        versionCode = 28
         versionName = appVersionName
         buildConfigField("String", "GIT_BRANCH", "\"${gitBranch.replace("\"", "\\\"")}\"")
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
@@ -152,6 +152,8 @@ android {
     }
     androidResources {
         localeFilters += setOf("en", "zh-rCN", "b+zh+Hant", "ja", "vi")
+        // MSS 人声分离模型必须未压缩打包，TFLite Interpreter 才能 openFd 直接读取
+        noCompress += "tflite"
     }
     packaging {
         dex {
@@ -229,7 +231,14 @@ configurations.configureEach {
 
 dependencies {
     implementation("com.google.zxing:core:3.5.3")
+    implementation("io.github.kyant0:backdrop:2.0.2")
+    implementation("io.github.kyant0:shapes:1.2.1")
     implementation("io.github.proify.lyricon:provider:0.1.70")
+    // PEACE-MUSIC 人声分离实时推理（TFLite + 硬件加速 / CPU XNNPACK 兜底）
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-api:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
     implementation(project(":cloud-api"))
     implementation(project(":cloud-melox")) // Only MeloxApplication constructs the provider.
     implementation(files("libs/media3-decoder-ffmpeg-1.12.0-rc01-ffmpeg9.1-arm64-v8a.aar"))

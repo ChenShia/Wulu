@@ -169,6 +169,28 @@ internal fun CloudPlaylistArtwork(
     }
 }
 
+/** Extracts the dominant cover color through the same bounded cache as [CloudPlaylistArtwork]. */
+@Composable
+internal fun rememberCloudPlaylistArtworkColor(
+    playlistId: Long,
+    coverUrl: String?,
+): Color? {
+    val safeUrl = remember(coverUrl) {
+        coverUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { parseCloudArtworkUrl(it)?.toString() }
+    }
+    val context = LocalContext.current.applicationContext
+    val size = 96
+    val key = remember(playlistId, safeUrl) {
+        createArtworkCacheKey("playlist-color:$playlistId|$safeUrl", 0L, 0L, size)
+    }
+    val cached = remember(key) { ArtworkCache.get(key) }
+    val result = cached?.let { ArtworkLoadResult(it) } ?: rememberArtworkLoad(key) {
+        ArtworkCache.getOrLoadSuspend(context, key) { loadCloudArtworkFromUrl(safeUrl.orEmpty(), size) }
+    }?.value
+    val bitmap = (result as? ArtworkResult.Loaded)?.bitmap
+    return remember(bitmap) { bitmap?.extractArtworkColor() }
+}
+
 @Composable
 internal fun AsmrWorkArtwork(
     workId: Long,

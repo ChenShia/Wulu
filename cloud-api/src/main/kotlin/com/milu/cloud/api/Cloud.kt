@@ -3,7 +3,15 @@ package com.milu.cloud.api
 import kotlinx.coroutines.flow.StateFlow
 
 /** Only public account information crosses the module boundary. */
-data class CloudAccount(val id: Long, val nickname: String, val avatar: String? = null)
+data class CloudAccount(
+    val id: Long,
+    val nickname: String,
+    val avatar: String? = null,
+    val signature: String? = null,
+    val followingCount: Int? = null,
+    val followerCount: Int? = null,
+    val listenSongs: Int? = null,
+)
 data class CloudAccountState(
     val accounts: List<CloudAccount> = emptyList(),
     val active: CloudAccount? = null,
@@ -26,6 +34,7 @@ interface CloudAuthRepository {
     suspend fun authorizeWeb(cookie: String)
     suspend fun switchAccount(accountId: Long)
     suspend fun logout()
+    suspend fun refreshProfile() = Unit
 }
 
 data class CloudTrack(
@@ -33,7 +42,14 @@ data class CloudTrack(
     val durationMs: Long, val artwork: String? = null, val albumId: Long? = null,
     val artistIds: List<Long> = emptyList(),
 )
-data class CloudPlaylist(val id: Long, val title: String, val cover: String?, val count: Int, val liked: Boolean)
+data class CloudPlaylist(
+    val id: Long,
+    val title: String,
+    val cover: String?,
+    val count: Int,
+    val liked: Boolean,
+    val isAlbum: Boolean = false,
+)
 data class CloudArtist(val id: Long, val name: String, val avatar: String?, val description: String = "", val songCount: Int = 0)
 data class CloudMv(val id: Long, val title: String, val cover: String?, val artistName: String, val durationMs: Long = 0)
 data class CloudAlbum(
@@ -41,9 +57,21 @@ data class CloudAlbum(
     val cover: String?, val description: String = "", val publishTime: Long = 0L, val trackCount: Int = 0,
 )
 data class CloudAlbumDetail(val album: CloudAlbum, val tracks: List<CloudTrack>)
+data class CloudPlaylistInfo(
+    val id: Long,
+    val title: String,
+    val cover: String?,
+    val description: String = "",
+    val creatorName: String = "",
+    val creatorId: Long? = null,
+    val createTime: Long = 0L,
+    val trackCount: Int = 0,
+    val subscribed: Boolean = false,
+)
 data class CloudArtistDetail(
     val id: Long, val name: String, val avatar: String?, val description: String = "",
     val songCount: Int = 0, val albumCount: Int = 0, val hotSongs: List<CloudTrack> = emptyList(),
+    val followed: Boolean = false,
 )
 data class CloudPage<T>(val items: List<T>, val nextOffset: Int?)
 enum class RecommendationType { NewChineseSongs, Daily }
@@ -74,6 +102,9 @@ data class CloudHomeBlock(
 interface CloudMusicRepository {
     val likedIds: StateFlow<Set<Long>>
     val likesRevision: StateFlow<Long?>
+    val subscribedAlbums: StateFlow<List<CloudAlbum>>
+    suspend fun refreshSubscribedAlbums()
+    suspend fun setAlbumSubscribed(albumId: Long, subscribed: Boolean)
     suspend fun trackDetails(id: Long): CloudTrack?
     suspend fun recommendations(): Recommendations
     suspend fun homeBlocks(): List<CloudHomeBlock> = emptyList()
@@ -91,6 +122,9 @@ interface CloudMusicRepository {
     suspend fun artistDetail(id: Long): CloudArtistDetail? = null
     suspend fun artistSongs(artistId: Long, offset: Int = 0, limit: Int = 50): CloudPage<CloudTrack> = CloudPage(emptyList(), null)
     suspend fun artistAlbums(artistId: Long, offset: Int = 0, limit: Int = 30): CloudPage<CloudAlbum> = CloudPage(emptyList(), null)
+    suspend fun setArtistFollowed(artistId: Long, followed: Boolean) = Unit
+    suspend fun followedArtists(uid: Long, offset: Int = 0, limit: Int = 60): CloudPage<CloudArtist> =
+        CloudPage(emptyList(), null)
     suspend fun addToPlaylist(playlistId: Long, trackIds: List<Long>) { throw CloudException(CloudError.Unavailable) }
     suspend fun similarSongs(songId: Long, limit: Int = 50): List<CloudTrack> = emptyList()
     suspend fun intelligenceSongs(seedSongId: Long, playlistId: Long): List<CloudTrack> = emptyList()
@@ -98,6 +132,8 @@ interface CloudMusicRepository {
     suspend fun podcasts(limit: Int = 12): List<CloudTrack> = emptyList()
     suspend fun playlists(offset: Int = 0, limit: Int = 30): CloudPage<CloudPlaylist>
     suspend fun playlist(id: Long, offset: Int = 0, limit: Int = 50): CloudPage<CloudTrack>
+    suspend fun playlistInfo(id: Long): CloudPlaylistInfo? = null
+    suspend fun setPlaylistSubscribed(playlistId: Long, subscribed: Boolean) = Unit
     suspend fun refreshLikes()
     suspend fun setLiked(trackId: Long, liked: Boolean, revision: Long)
 }
@@ -124,9 +160,40 @@ interface CloudLyricProvider {
     suspend fun lyrics(trackId: Long): CloudLyrics
     suspend fun artwork(trackId: Long): String?
 }
+enum class CloudCommentOrder { Recommend, Hot, Latest }
+data class CloudComment(
+    val id: Long,
+    val content: String,
+    val nickname: String,
+    val avatarUrl: String? = null,
+    val timeMs: Long = 0L,
+    val ipLocation: String? = null,
+    val liked: Boolean = false,
+    val likedCount: Int = 0,
+    val replyCount: Int = 0,
+    val isHot: Boolean = false,
+    val replyPreview: String? = null,
+)
+data class CloudCommentPage(
+    val comments: List<CloudComment> = emptyList(),
+    val total: Int = 0,
+    val nextOffset: Int? = null,
+)
+data class CloudReplyPage(
+    val comments: List<CloudComment> = emptyList(),
+    val total: Int = 0,
+    val nextTime: Long? = null,
+)
+interface CloudCommentRepository {
+    suspend fun list(threadId: String, order: CloudCommentOrder, offset: Int = 0, limit: Int = 20): CloudCommentPage
+    suspend fun replies(threadId: String, parentCommentId: Long, time: Long = -1L, limit: Int = 20): CloudReplyPage
+    suspend fun like(threadId: String, commentId: Long, liked: Boolean)
+    suspend fun post(threadId: String, content: String, replyToCommentId: Long? = null)
+}
 interface CloudServices {
     val auth: CloudAuthRepository
     val music: CloudMusicRepository
     val audio: CloudAudioResolver
     val lyrics: CloudLyricProvider
+    val comments: CloudCommentRepository
 }

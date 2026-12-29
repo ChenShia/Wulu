@@ -22,7 +22,7 @@
     <string name="playlist_remove_selected_message">Remove the selected %1$d songs from this playlist?</string>
     <string name="playlist_remove_selected_cancel">Cancel</string>
     <string name="playlist_remove_selected_confirm">Confirm</string>
-    <string name="app_name">弥乐 Miuix</string>
+    <string name="app_name">呜噜</string>
 
     <string name="navigation_home">Home</string>
     <string name="navigation_music">发现</string>
@@ -200,7 +200,7 @@
 
     <string name="no_track_selected">No track selected</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">弥乐 Miuix</string>
+    <string name="mini_player_title">Miuix</string>
     <string name="mini_player_empty">No music playing</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
@@ -244,8 +244,8 @@
     <string name="settings_section_other">Other</string>
     <string name="settings_section_playback">Playback</string>
     <string name="settings_audio_output_title">Audio output</string>
-    <string name="settings_audio_focus_title">Audio focus</string>
-    <string name="settings_audio_focus_summary">Pause for other apps that take audio focus. System multi-audio settings may override this behavior</string>
+    <string name="settings_audio_focus_title">Play alongside other apps</string>
+    <string name="settings_audio_focus_summary">Do not request audio focus so music can play over videos or navigation; turn off to pause or duck when other apps take focus</string>
     <string name="settings_audio_focus_transient_title">Temporary audio focus</string>
     <string name="settings_audio_focus_transient_summary">For example, navigation voice guidance</string>
     <string name="settings_audio_focus_keep_volume">Keep volume</string>
@@ -325,6 +325,7 @@
     <string name="settings_cover_shape_rounded">Square</string>
     <string name="settings_cover_shape_circle">Circle</string>
     <string name="settings_cover_shape_immersive">Immersive</string>
+    <string name="settings_cover_shape_ios">iOS</string>
     <string name="settings_artwork_flip_animation_title">Artwork flip animation</string>
     <string name="settings_section_song_list">Song list</string>
     <string name="settings_song_list_artwork_title">Show song artwork in lists</string>
@@ -592,6 +593,10 @@
     <string name="playback_audio_settings">Audio effects</string>
     <string name="lyrics_translation_open">Open lyrics translation</string>
     <string name="settings_bottom_bar_style_title">Bottom bar style</string>
+    <string name="settings_bottom_bar_label_title">Bottom bar content</string>
+    <string name="settings_bottom_bar_label_icon">Icons only</string>
+    <string name="settings_bottom_bar_label_text">Labels only</string>
+    <string name="settings_bottom_bar_label_both">Icons + labels</string>
     <string name="settings_bottom_bar_ios_like">iOS-like</string>
     <string name="settings_bottom_bar_original">Original</string>
     <string name="settings_bottom_bar_glass">Glass</string>
@@ -603,4 +608,25 @@
     <string name="welcome_continue">Continue</string>
     <string name="lyrics_advance">Early line switching</string>
     <string name="lyrics_advance_summary">Show the next line of word-timed lyrics up to 2 seconds early. Word animation keeps its original timing (multi-singer lyrics are unaffected).</string>
+    <string name="vocal_sep_title">Vocal separation</string>
+    <string name="vocal_sep_subtitle">Real-time AI stem separation. Center = original; up = instrumental; down = vocals only.</string>
+    <string name="vocal_sep_original">Original</string>
+    <string name="vocal_sep_accompaniment">Instrumental · %1$d%% removed</string>
+    <string name="vocal_sep_vocals">Vocals only · %1$d%% removed</string>
+    <string name="vocal_sep_accompaniment_preset">Instrumental</string>
+    <string name="vocal_sep_vocals_preset">Vocals</string>
+    <string name="vocal_sep_unavailable">Model unavailable</string>
+    <string name="player_weather_title">Player weather</string>
+    <string name="player_weather_summary">Falling snow or rain particles on the player.</string>
+    <string name="player_weather_none">Off</string>
+    <string name="player_weather_snow">Snowfall</string>
+    <string name="player_weather_rain">Rainfall</string>
+    <string name="widget_music_label">Music Player</string>
+    <string name="widget_music_description">2x2 home screen music player with playback controls</string>
+    <string name="widget_music_empty_title">Wulu</string>
+    <string name="widget_music_empty_artist">Not playing</string>
+    <string name="widget_music_artwork_desc">Album artwork</string>
+    <string name="widget_music_previous_desc">Previous track</string>
+    <string name="widget_music_play_desc">Play or pause</string>
+    <string name="widget_music_next_desc">Next track</string>
 </resources>

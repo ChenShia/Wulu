@@ -12,6 +12,7 @@
     <string name="cloud_library_retry">Retry</string>
     <string name="cloud_library_tab_liked">Liked</string>
     <string name="cloud_library_tab_playlists">Playlists</string>
+    <string name="cloud_library_albums_title">Saved albums</string>
     <string name="cloud_library_tab_recent">Recent</string>
     <string name="cloud_library_loading">Loading…</string>
     <string name="cloud_liked_title">Liked songs</string>

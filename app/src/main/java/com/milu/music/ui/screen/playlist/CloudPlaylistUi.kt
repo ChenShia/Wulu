@@ -27,9 +27,11 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.milu.cloud.api.CloudAlbum
 import com.milu.cloud.api.CloudError
 import com.milu.cloud.api.CloudException
 import com.milu.cloud.api.CloudMusicRepository
@@ -64,8 +66,21 @@ internal class CloudPlaylistsState(
         private set
     var loginExpired by mutableStateOf(false)
         private set
-    var playlists by mutableStateOf<List<CloudPlaylist>>(emptyList())
-        private set
+    private var _playlists by mutableStateOf<List<CloudPlaylist>>(emptyList())
+    var subscribedAlbumItems by mutableStateOf<List<CloudAlbum>>(emptyList())
+    val playlists: List<CloudPlaylist>
+        get() = sortCloudPlaylists(
+            _playlists + subscribedAlbumItems.filter { it.title.isNotBlank() }.map { album ->
+                CloudPlaylist(
+                    id = album.id,
+                    title = album.title,
+                    cover = album.cover,
+                    count = album.trackCount,
+                    liked = true,
+                    isAlbum = true,
+                )
+            },
+        )
     var loading by mutableStateOf(false)
         private set
     var loaded by mutableStateOf(false)
@@ -88,7 +103,8 @@ internal class CloudPlaylistsState(
         job = null
         signedIn = false
         loginExpired = false
-        playlists = emptyList()
+        _playlists = emptyList()
+        subscribedAlbumItems = emptyList()
         loading = false
         loaded = false
         failed = false
@@ -103,7 +119,7 @@ internal class CloudPlaylistsState(
         job?.cancel()
         signedIn = true
         loginExpired = false
-        playlists = emptyList()
+        _playlists = emptyList()
         loaded = false
         failed = false
         loadingMore = false
@@ -132,7 +148,7 @@ internal class CloudPlaylistsState(
             try {
                 val page = music.playlists(offset = offset, limit = CLOUD_PLAYLIST_PAGE_SIZE)
                 if (requestGeneration != generation) return@launch
-                playlists = sortCloudPlaylists(appendCloudPlaylists(playlists, page.items))
+                _playlists = appendCloudPlaylists(_playlists, page.items)
                 val next = nextCloudOffset(offset, page.nextOffset)
                 nextOffset = next
                 hasMore = next != null
@@ -173,6 +189,8 @@ internal fun rememberCloudPlaylists(): CloudPlaylistsState {
     val accountKey = authState.active?.let { it.id to authState.revision }
     val scope = rememberCoroutineScope()
     val state = remember(cloud, accountKey) { CloudPlaylistsState(cloud.music, scope) }
+    val subscribedAlbums by cloud.music.subscribedAlbums.collectAsStateWithLifecycle()
+    LaunchedEffect(subscribedAlbums) { state.subscribedAlbumItems = subscribedAlbums }
     LaunchedEffect(accountKey) {
         if (accountKey == null) state.onSignedOut() else state.refresh()
     }
@@ -188,6 +206,8 @@ internal class CloudPlaylistDetailState(
     private val scope: CoroutineScope,
 ) {
     var tracks by mutableStateOf<List<CloudTrack>>(emptyList())
+        private set
+    var info by mutableStateOf<com.milu.cloud.api.CloudPlaylistInfo?>(null)
         private set
     var loading by mutableStateOf(false)
         private set
@@ -210,6 +230,7 @@ internal class CloudPlaylistDetailState(
         job?.cancel()
         job = null
         tracks = emptyList()
+        info = null
         loading = false
         loaded = false
         failed = false
@@ -223,6 +244,7 @@ internal class CloudPlaylistDetailState(
         generation++
         job?.cancel()
         tracks = emptyList()
+        info = null
         loaded = false
         failed = false
         loadingMore = false
@@ -245,7 +267,14 @@ internal class CloudPlaylistDetailState(
 
     private fun request(offset: Int, initial: Boolean) {
         val requestGeneration = generation
-        if (initial) loading = true else loadingMore = true
+        if (initial) {
+            loading = true
+            scope.launch {
+                runCatching { music.playlistInfo(playlistId) }.getOrNull()?.let { loadedInfo ->
+                    if (requestGeneration == generation) info = loadedInfo
+                }
+            }
+        } else loadingMore = true
         job = scope.launch {
             try {
                 val page = music.playlist(playlistId, offset = offset, limit = CLOUD_PLAYLIST_PAGE_SIZE)
@@ -286,61 +315,85 @@ internal fun CloudPlaylistCard(
     playlist: CloudPlaylist,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    square: Boolean = false,
+    flat: Boolean = false,
 ) {
-    PageCard(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        insideMargin = PaddingValues(8.dp),
-        pressFeedbackType = PressFeedbackType.Sink,
-        onClick = onClick,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 2f)
-                    .squircleClip(12.dp)
-                    .background(MiuixTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = filledMusic1,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    tint = MiuixTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.3f),
-                )
-                CloudPlaylistArtwork(
-                    playlistId = playlist.id,
-                    coverUrl = playlist.cover,
-                    modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 12.dp,
-                )
-            }
+    if (flat) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick),
+        ) {
+            CloudPlaylistCardBody(playlist = playlist, square = square, inset = 0.dp)
+        }
+    } else {
+        PageCard(
+            modifier = modifier.fillMaxWidth(),
+            cornerRadius = 20.dp,
+            insideMargin = PaddingValues(8.dp),
+            pressFeedbackType = PressFeedbackType.Sink,
+            onClick = onClick,
+        ) {
+            CloudPlaylistCardBody(playlist = playlist, square = square, inset = 6.dp)
+        }
+    }
+}
+
+@Composable
+private fun CloudPlaylistCardBody(
+    playlist: CloudPlaylist,
+    square: Boolean,
+    inset: Dp,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(if (square) 1f else 3f / 2f)
+                .squircleClip(if (square) 10.dp else 12.dp)
+                .background(MiuixTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = filledMusic1,
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+                tint = MiuixTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.3f),
+            )
+            CloudPlaylistArtwork(
+                playlistId = playlist.id,
+                coverUrl = playlist.cover,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = if (square) 10.dp else 12.dp,
+            )
+        }
+        Text(
+            text = playlist.title,
+            modifier = Modifier.padding(start = inset, top = 10.dp),
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val subtitle = if (playlist.count > 0) {
+            pluralStringResource(
+                R.plurals.playlist_card_song_count,
+                playlist.count,
+                playlist.count,
+            )
+        } else ""
+        if (subtitle.isNotEmpty()) {
             Text(
-                text = playlist.title,
-                modifier = Modifier.padding(start = 6.dp, top = 12.dp),
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
+                text = subtitle,
+                modifier = Modifier.padding(start = inset, top = 3.dp, bottom = 6.dp),
+                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (playlist.count > 0) {
-                Text(
-                    text = pluralStringResource(
-                        R.plurals.playlist_card_song_count,
-                        playlist.count,
-                        playlist.count,
-                    ),
-                    modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 6.dp),
-                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                Spacer(Modifier.padding(bottom = 6.dp))
-            }
+        } else {
+            Spacer(Modifier.padding(bottom = 6.dp))
         }
     }
 }

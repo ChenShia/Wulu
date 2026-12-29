@@ -33,6 +33,7 @@ internal sealed interface CloudHomeRecommendationState {
     data class Loaded(
         val type: RecommendationType,
         val tracks: List<MusicTrack>,
+        val cover: String? = null,
     ) : CloudHomeRecommendationState
 
     data object Failed : CloudHomeRecommendationState
@@ -67,6 +68,7 @@ internal class CloudHomeRecommendationController(
             state = CloudHomeRecommendationState.Loaded(
                 type = recommendations.type,
                 tracks = recommendations.tracks.map { it.toMusicTrack() },
+                cover = recommendations.tracks.firstOrNull()?.artwork,
             )
         } catch (cancelled: CancellationException) {
             if (requestGeneration == generation) {
@@ -86,6 +88,7 @@ internal sealed interface CloudSongRadioState {
 
     data class Loaded(
         val tracks: List<MusicTrack>,
+        val cover: String? = null,
     ) : CloudSongRadioState
 
     data object Failed : CloudSongRadioState
@@ -121,7 +124,10 @@ internal class CloudSongRadioController(
         try {
             val tracks = music.songRadio()
             if (requestGeneration != generation) return
-            state = CloudSongRadioState.Loaded(tracks.map { it.toMusicTrack() })
+            state = CloudSongRadioState.Loaded(
+                tracks = tracks.map { it.toMusicTrack() },
+                cover = tracks.firstOrNull()?.artwork,
+            )
         } catch (cancelled: CancellationException) {
             if (requestGeneration == generation) {
                 attemptedKey = null
@@ -312,7 +318,10 @@ internal class CloudHomeTrackRowController(
         try {
             val tracks = loader(music)
             if (requestGeneration != generation) return
-            state = CloudSongRadioState.Loaded(tracks.map { it.toMusicTrack() })
+            state = CloudSongRadioState.Loaded(
+                tracks = tracks.map { it.toMusicTrack() },
+                cover = tracks.firstOrNull()?.artwork,
+            )
         } catch (cancelled: CancellationException) {
             if (requestGeneration == generation) {
                 attemptedKey = null

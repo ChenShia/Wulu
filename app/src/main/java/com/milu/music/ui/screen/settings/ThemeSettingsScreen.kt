@@ -150,7 +150,9 @@ fun ThemeSettingsScreen(
         CoverShape.ROUNDED_RECT to stringResource(R.string.settings_cover_shape_rounded),
         CoverShape.CIRCLE to stringResource(R.string.settings_cover_shape_circle),
         CoverShape.IMMERSIVE to stringResource(R.string.settings_cover_shape_immersive),
+        CoverShape.IOS to stringResource(R.string.settings_cover_shape_ios),
     )
+    val lockedCoverShape = coverShape == CoverShape.IMMERSIVE || coverShape == CoverShape.IOS
     PageScaffold(
             topBar = {
             TopBarBackdrop {
@@ -351,7 +353,7 @@ fun ThemeSettingsScreen(
                             },
                         )
                         AnimatedVisibility(
-                            visible = coverShape != CoverShape.IMMERSIVE,
+                            visible = !lockedCoverShape,
                             enter = fadeIn(tween(200)) + expandVertically(tween(250)),
                             exit = fadeOut(tween(150)) + shrinkVertically(tween(200)),
                             label = "standardCoverOptionsVisibility",
@@ -363,7 +365,7 @@ fun ThemeSettingsScreen(
                                         it.first == playbackBackgroundStyle
                                     }.coerceAtLeast(0),
                                     title = stringResource(R.string.settings_playback_background_title),
-                                    enabled = coverShape != CoverShape.IMMERSIVE,
+                                    enabled = !lockedCoverShape,
                                     onSelectedIndexChange = { index ->
                                         playbackBackgroundStyles.getOrNull(index)?.first?.let { style ->
                                             if (style != playbackBackgroundStyle) {
@@ -387,7 +389,7 @@ fun ThemeSettingsScreen(
                                             it.first == dynamicFlowStyle
                                         }.coerceAtLeast(0),
                                         title = stringResource(R.string.settings_dynamic_flow_style_title),
-                                        enabled = coverShape != CoverShape.IMMERSIVE,
+                                        enabled = !lockedCoverShape,
                                         onSelectedIndexChange = { index ->
                                             dynamicFlowStyles.getOrNull(index)?.first?.let { style ->
                                                 if (style != dynamicFlowStyle) {
@@ -400,7 +402,7 @@ fun ThemeSettingsScreen(
                                 }
                                 SwitchPreference(
                                     title = stringResource(R.string.settings_artwork_flip_animation_title),
-                                    enabled = coverShape != CoverShape.IMMERSIVE,
+                                    enabled = !lockedCoverShape,
                                     checked = artworkFlipAnimationChecked,
                                     onCheckedChange = { checked ->
                                         artworkFlipAnimationChecked = checked

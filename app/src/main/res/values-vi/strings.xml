@@ -23,7 +23,7 @@
     <string name="playlist_remove_selected_message">Xóa %1$d bài hát đã chọn khỏi danh sách phát này?</string>
     <string name="playlist_remove_selected_cancel">Hủy</string>
     <string name="playlist_remove_selected_confirm">Xác nhận</string>
-    <string name="app_name">弥乐 Miuix</string>
+    <string name="app_name">呜噜</string>
 
     <string name="navigation_home">Trang chủ</string>
     <string name="navigation_music">Bài hát</string>
@@ -201,7 +201,7 @@
 
     <string name="no_track_selected">Chưa chọn bài hát</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">弥乐 Miuix</string>
+    <string name="mini_player_title">Miuix</string>
     <string name="mini_player_empty">Không có nhạc đang phát</string>
     <string name="play">Phát</string>
     <string name="pause">Tạm dừng</string>
@@ -598,4 +598,12 @@
     <string name="welcome_continue">Tiếp tục</string>
     <string name="lyrics_advance">Chuyển dòng sớm</string>
     <string name="lyrics_advance_summary">Hiển thị dòng lời tiếp theo sớm tối đa 2 giây với lời có mốc thời gian theo từng từ. Hiệu ứng từng từ vẫn theo thời điểm gốc (không áp dụng cho lời có nhiều giọng hát chính).</string>
+    <string name="widget_music_label">Trình phát nhạc</string>
+    <string name="widget_music_description">Tiện ích trình phát nhạc 2×2 trên màn hình chính</string>
+    <string name="widget_music_empty_title">Wulu</string>
+    <string name="widget_music_empty_artist">Không đang phát</string>
+    <string name="widget_music_artwork_desc">Ảnh bìa album</string>
+    <string name="widget_music_previous_desc">Bài trước</string>
+    <string name="widget_music_play_desc">Phát hoặc tạm dừng</string>
+    <string name="widget_music_next_desc">Bài tiếp theo</string>
 </resources>

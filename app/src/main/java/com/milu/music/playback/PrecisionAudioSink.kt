@@ -24,6 +24,7 @@ internal class PrecisionRenderersFactory(
     private val equalizerGains: () -> List<Float>,
     private val stemMixer: TransitionStemMixer,
     private val onFloatOutputChanged: (Boolean) -> Unit,
+    private val createVocalSeparationProcessor: (() -> androidx.media3.common.audio.AudioProcessor?)? = null,
 ) : DefaultRenderersFactory(context) {
     override fun buildVideoRenderers(
         context: Context,
@@ -67,7 +68,14 @@ internal class PrecisionRenderersFactory(
         enableAudioOutputPlaybackParams: Boolean,
     ): AudioSink = object : ForwardingAudioSink(
         DefaultAudioSink.Builder(context)
-            .setAudioProcessorChain(PcmPlaybackProcessorChain(equalizerGains = equalizerGains, gain = replayGainMultiplier, stemMixer = stemMixer))
+            .setAudioProcessorChain(
+                PcmPlaybackProcessorChain(
+                    equalizerGains = equalizerGains,
+                    gain = replayGainMultiplier,
+                    stemMixer = stemMixer,
+                    vocalSeparation = createVocalSeparationProcessor?.invoke(),
+                ),
+            )
             .setEnableFloatOutput(highPrecisionEnabled)
             .setEnableAudioOutputPlaybackParameters(false)
             .build(),

@@ -1,8 +1,13 @@
 package com.milu.music.ui.screen.library
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,11 +15,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +36,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
@@ -31,15 +47,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.milu.cloud.api.CloudAccount
 import com.milu.cloud.api.CloudPlaylist
+import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.cloud.cloudSongId
 import com.milu.music.model.MusicTrack
 import com.milu.music.model.QueueInsertion
 import com.milu.music.ui.adaptiveWindowSize
+import com.milu.music.ui.component.DefaultUserAvatar
 import com.milu.music.ui.component.LazyColumn
 import com.milu.music.ui.component.PageCard
 import com.milu.music.ui.component.adjustPadding
+import com.milu.music.ui.component.library.CloudPlaylistArtwork
 import com.milu.music.ui.component.library.MusicTrackRow
 import com.milu.music.ui.component.library.PlaylistGridHorizontalPadding
 import com.milu.music.ui.component.library.gridViewportWidth
@@ -52,7 +74,12 @@ import com.milu.music.ui.screen.playlist.CloudPlaylistsLoadingCard
 import com.milu.music.ui.screen.playlist.CloudPlaylistsMessageCard
 import com.milu.music.ui.screen.playlist.CloudPlaylistsState
 import com.milu.music.ui.screen.playlist.CloudTrackActionsOverlay
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Profile
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -79,6 +106,7 @@ internal fun LibraryOverviewScreen(
     onShuffleTracks: (List<MusicTrack>) -> Unit = {},
     onAddToQueue: (List<MusicTrack>, QueueInsertion, () -> Unit) -> Unit = { _, _, _ -> },
     onAddToPlaylist: (MusicTrack) -> Unit = {},
+    onOpenFollowedArtists: () -> Unit = {},
 ) {
     val window = adaptiveWindowSize()
     val landscape = window.width > window.height
@@ -110,6 +138,13 @@ internal fun LibraryOverviewScreen(
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             overscrollEffect = null,
         ) {
+            item(key = "library_profile_card", contentType = "profile") {
+                LibraryProfileCard(
+                    account = rememberLibraryCloudAccount(),
+                    onClick = onOpenAccount,
+                    onOpenFollowedArtists = onOpenFollowedArtists,
+                )
+            }
             if (showOverview) {
                 item(key = "cloud_library_overview", contentType = "overview") {
                     LibrarySectionRow(
@@ -318,28 +353,31 @@ internal fun LibraryOverviewScreen(
                             )
                         }
                         else -> {
-                            items(
-                                items = state.playlists.chunked(columns),
-                                key = { row -> "cloud_playlist_row_${row.first().id}" },
-                                contentType = { "cloud_playlist_row" },
-                            ) { row ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = PlaylistGridHorizontalPadding)
-                                        .padding(bottom = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    row.forEach { playlist ->
-                                        CloudPlaylistCard(
-                                            playlist = playlist,
-                                            onClick = { onCloudPlaylistClick(playlist) },
-                                            modifier = Modifier.weight(1f),
-                                        )
+                            val playlists = state.playlists.filterNot { it.isAlbum }
+                            val albums = state.playlists.filter { it.isAlbum }
+                            if (playlists.isNotEmpty()) {
+                                items(
+                                    items = playlists.chunked(columns),
+                                    key = { row -> "cloud_playlist_row_${row.first().id}" },
+                                    contentType = { "cloud_playlist_row" },
+                                ) { row ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = PlaylistGridHorizontalPadding)
+                                            .padding(bottom = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        row.forEach { playlist ->
+                                            CloudPlaylistCard(
+                                                playlist = playlist,
+                                                onClick = { onCloudPlaylistClick(playlist) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                     }
-                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
-                            }
                             if (state.hasMore || state.loadingMore || state.loadMoreFailed) {
                                 item(key = "cloud_library_footer", contentType = "footer") {
                                     CloudPlaylistsFooter(
@@ -348,6 +386,68 @@ internal fun LibraryOverviewScreen(
                                         hasMore = state.hasMore,
                                         onLoadMore = state::loadMore,
                                     )
+                                }
+                            }
+                            }
+                            if (albums.isNotEmpty()) {
+                                item(key = "cloud_library_albums_header", contentType = "section_title") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(18.dp)
+                                                    .height(2.dp)
+                                                    .background(Color(0xFFFF4D6D)),
+                                            )
+                                            Text(
+                                                text = "ALBUMS  ·  已收藏 ${albums.size}",
+                                                modifier = Modifier.padding(start = 9.dp),
+                                                style = androidx.compose.ui.text.TextStyle(
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 1.2.sp,
+                                                    color = Color(0xFF8A8078),
+                                                ),
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.cloud_library_albums_title),
+                                            modifier = Modifier.padding(top = 6.dp),
+                                            style = androidx.compose.ui.text.TextStyle(
+                                                fontSize = 30.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = Color(0xFF1D1B19),
+                                            ),
+                                        )
+                                    }
+                                }
+                                items(
+                                    items = albums.chunked(columns),
+                                    key = { row -> "cloud_album_row_${row.first().id}" },
+                                    contentType = { "cloud_album_row" },
+                                ) { row ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = PlaylistGridHorizontalPadding)
+                                            .padding(bottom = 14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        row.forEach { album ->
+                                            CloudPlaylistCard(
+                                                playlist = album,
+                                                onClick = { onCloudPlaylistClick(album) },
+                                                modifier = Modifier.weight(1f),
+                                                square = true,
+                                                flat = true,
+                                            )
+                                        }
+                                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
                                 }
                             }
                         }
@@ -392,43 +492,66 @@ private fun LibrarySectionRow(
     onSelect: (LibrarySection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val sections = remember { listOf(LibrarySection.LIKED, LibrarySection.PLAYLISTS, LibrarySection.RECENT) }
+    val selectedIndex = sections.indexOf(selected).coerceAtLeast(0)
+    val gap = 10.dp
+    val cardHeight = 76.dp
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LibrarySectionCard(
-            title = stringResource(R.string.cloud_library_tab_liked),
-            summary = songCountSummary(
-                count = likedSongsState?.tracks?.size ?: 0,
-                busy = likedSongsState == null || (likedSongsState.loading && likedSongsState.tracks.isEmpty()),
-            ),
-            selected = selected == LibrarySection.LIKED,
-            onClick = { onSelect(LibrarySection.LIKED) },
-            modifier = Modifier.weight(1f),
+        val cardWidth = (maxWidth - gap * 2) / 3
+        val indicatorOffset by animateDpAsState(
+            targetValue = cardWidth * selectedIndex + gap * selectedIndex,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+            label = "librarySectionIndicator",
         )
-        LibrarySectionCard(
-            title = stringResource(R.string.cloud_library_tab_playlists),
-            summary = playlistCountSummary(
-                count = playlistsState.playlists.size,
-                busy = playlistsState.loading && playlistsState.playlists.isEmpty(),
-                hasMore = playlistsState.hasMore,
-            ),
-            selected = selected == LibrarySection.PLAYLISTS,
-            onClick = { onSelect(LibrarySection.PLAYLISTS) },
-            modifier = Modifier.weight(1f),
-        )
-        LibrarySectionCard(
-            title = stringResource(R.string.cloud_library_tab_recent),
-            summary = songCountSummary(
-                count = recentSongsState?.tracks?.size ?: 0,
-                busy = recentSongsState == null || (recentSongsState.loading && recentSongsState.tracks.isEmpty()),
-            ),
-            selected = selected == LibrarySection.RECENT,
-            onClick = { onSelect(LibrarySection.RECENT) },
-            modifier = Modifier.weight(1f),
-        )
+        Card(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = indicatorOffset)
+                .width(cardWidth)
+                .height(cardHeight),
+            cornerRadius = 20.dp,
+            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.primaryContainer),
+        ) {}
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            LibrarySectionCard(
+                title = stringResource(R.string.cloud_library_tab_liked),
+                summary = songCountSummary(
+                    count = likedSongsState?.tracks?.size ?: 0,
+                    busy = likedSongsState == null || (likedSongsState.loading && likedSongsState.tracks.isEmpty()),
+                ),
+                selected = selected == LibrarySection.LIKED,
+                onClick = { onSelect(LibrarySection.LIKED) },
+                showSelectedBackground = false,
+                modifier = Modifier.weight(1f).height(cardHeight),
+            )
+            LibrarySectionCard(
+                title = stringResource(R.string.cloud_library_tab_playlists),
+                summary = playlistCountSummary(
+                    count = playlistsState.playlists.count { !it.isAlbum },
+                    busy = playlistsState.loading && playlistsState.playlists.isEmpty(),
+                    hasMore = playlistsState.hasMore,
+                ),
+                selected = selected == LibrarySection.PLAYLISTS,
+                onClick = { onSelect(LibrarySection.PLAYLISTS) },
+                showSelectedBackground = false,
+                modifier = Modifier.weight(1f).height(cardHeight),
+            )
+            LibrarySectionCard(
+                title = stringResource(R.string.cloud_library_tab_recent),
+                summary = songCountSummary(
+                    count = recentSongsState?.tracks?.size ?: 0,
+                    busy = recentSongsState == null || (recentSongsState.loading && recentSongsState.tracks.isEmpty()),
+                ),
+                selected = selected == LibrarySection.RECENT,
+                onClick = { onSelect(LibrarySection.RECENT) },
+                showSelectedBackground = false,
+                modifier = Modifier.weight(1f).height(cardHeight),
+            )
+        }
     }
 }
 
@@ -453,31 +576,35 @@ private fun LibrarySectionCard(
     summary: String,
     selected: Boolean,
     onClick: () -> Unit,
+    showSelectedBackground: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val colors = if (selected) {
-        CardDefaults.defaultColors(
-            color = MiuixTheme.colorScheme.primaryContainer,
-            contentColor = MiuixTheme.colorScheme.onPrimaryContainer,
-        )
-    } else {
-        CardDefaults.defaultColors()
-    }
-    val titleColor = if (selected) {
-        MiuixTheme.colorScheme.onPrimaryContainer
-    } else {
-        MiuixTheme.colorScheme.onSurface
-    }
-    val summaryColor = if (selected) {
-        MiuixTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-    } else {
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    PageCard(
+    val scheme = MiuixTheme.colorScheme
+    val backgroundColor by animateColorAsState(
+        targetValue = when {
+            !showSelectedBackground -> Color.Transparent
+            selected -> scheme.primaryContainer
+            else -> CardDefaults.defaultColors().color
+        },
+        label = "librarySectionBackground",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+        label = "librarySectionTitleColor",
+    )
+    val summaryColor by animateColorAsState(
+        targetValue = if (selected) {
+            scheme.onPrimaryContainer.copy(alpha = 0.7f)
+        } else {
+            scheme.onSurfaceVariantSummary
+        },
+        label = "librarySectionSummaryColor",
+    )
+    Card(
         modifier = modifier,
         cornerRadius = 20.dp,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-        colors = colors,
+        colors = CardDefaults.defaultColors(color = backgroundColor),
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onClick,
     ) {
@@ -576,4 +703,143 @@ internal fun libraryPreviewColumns(
         }
     }
     return groups
+}
+
+@Composable
+private fun rememberLibraryCloudAccount(): CloudAccount? {
+    val context = LocalContext.current.applicationContext
+    val cloud = remember(context) { (context as MeloxApplication).cloud }
+    val authState by cloud.auth.state.collectAsStateWithLifecycle()
+    return authState.active
+}
+
+@Composable
+private fun LibraryProfileCard(
+    account: CloudAccount?,
+    onClick: () -> Unit,
+    onOpenFollowedArtists: () -> Unit = {},
+) {
+    val scheme = MiuixTheme.colorScheme
+    val context = LocalContext.current.applicationContext
+    val app = remember(context) { context as MeloxApplication }
+    val totalDurationMs by remember(app) { app.listeningStatistics.observeTotalDurationMs() }
+        .collectAsState(initial = 0L)
+    LaunchedEffect(account?.id) {
+        if (account != null && (account.signature.isNullOrBlank() ||
+                account.followingCount == null || account.followerCount == null)
+        ) {
+            try {
+                app.cloud.auth.refreshProfile()
+            } catch (_: Exception) {
+                // Keep the cached account if the profile cannot be refreshed right now.
+            }
+        }
+    }
+    PageCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        onClick = onClick,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier.size(88.dp).clip(CircleShape)
+                    .background(scheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val avatarUrl = account?.avatar
+                if (!avatarUrl.isNullOrBlank()) {
+                    CloudPlaylistArtwork(
+                        playlistId = account.id,
+                        coverUrl = avatarUrl,
+                        modifier = Modifier.matchParentSize().clip(CircleShape),
+                        cornerRadius = 44.dp,
+                    )
+                } else {
+                    DefaultUserAvatar(
+                        modifier = Modifier.matchParentSize(),
+                        contentDescription = null,
+                    )
+                }
+            }
+            Spacer(Modifier.size(12.dp))
+            Text(
+                text = account?.nickname ?: "Wulu用户",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface,
+            )
+            Spacer(Modifier.size(4.dp))
+            Text(
+                text = when {
+                    account == null -> "点击登录网易云账号"
+                    !account.signature.isNullOrBlank() -> account.signature.orEmpty()
+                    else -> "这个人很懒，什么都没留下"
+                },
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = scheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.size(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                LibraryProfileStat(
+                    label = "关注",
+                    value = account?.followingCount?.toString() ?: "--",
+                    onClick = onOpenFollowedArtists,
+                )
+                LibraryProfileStat("粉丝", account?.followerCount?.toString() ?: "--")
+                LibraryProfileStat("听歌时间", formatListeningDuration(totalDurationMs))
+            }
+        }
+    }
+}
+
+private fun formatListeningDuration(durationMs: Long): String {
+    val minutes = durationMs / 60_000L
+    return when {
+        minutes >= 60 -> {
+            val hours = minutes / 60
+            val rest = minutes % 60
+            if (rest == 0L) "${hours} 小时" else "$hours 小时 $rest 分"
+        }
+        else -> "$minutes 分钟"
+    }
+}
+
+@Composable
+private fun LibraryProfileStat(
+    label: String,
+    value: String,
+    onClick: (() -> Unit)? = null,
+) {
+    val scheme = MiuixTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.then(
+            if (onClick != null) {
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                )
+            } else Modifier,
+        ),
+    ) {
+        Text(
+            text = value,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onSurface,
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = scheme.onSurfaceVariantSummary,
+        )
+    }
 }

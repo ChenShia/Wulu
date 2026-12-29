@@ -131,7 +131,7 @@
     <string name="asmr_script_encoding_gb">中文（GB18030）</string>
 
     <!-- Refactored Settings summaries & sections -->
-    <string name="settings_section_source_and_space">内容源与空间</string>
+    <string name="settings_section_source_and_space">账号与音源</string>
     <string name="settings_audio_output_summary">均衡器、音量控制与无缝过渡</string>
     <string name="settings_playback_behavior_cache_on">本地缓存上限 %1$s</string>
     <string name="settings_playback_behavior_cache_off">本地音频缓存已关闭</string>

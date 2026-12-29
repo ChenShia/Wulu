@@ -37,8 +37,9 @@ internal fun TopAppBar(
     bottomContent: @Composable () -> Unit = {},
     glassTitleAlpha: (() -> Float)? = null,
     expandable: Boolean = true,
+    disableBackdropBlur: Boolean = false,
 ) {
-    val backdrop = LocalGlassTopBackdrop.current
+    val backdrop = if (disableBackdropBlur) null else LocalGlassTopBackdrop.current
     if (com.milu.music.ui.usesMiuixSmallTopAppBar()) {
         SmallTopAppBar(
             title = title,

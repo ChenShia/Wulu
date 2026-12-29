@@ -16,10 +16,16 @@ internal class PcmPlaybackProcessorChain(
     equalizerGains: (() -> List<Float>)? = null,
     stemMixer: TransitionStemMixer? = null,
     gain: (() -> Float)? = null,
+    vocalSeparation: AudioProcessor? = null,
 ) : AudioProcessorChain {
     private val sonic = SonicAudioProcessor()
-    private val processors = listOfNotNull(gain?.let { ReplayGainAudioProcessor(it, stemMixer) }, equalizerGains?.let(::EqualizerAudioProcessor), sonic)
-        .toTypedArray<AudioProcessor>()
+    private val processors = listOfNotNull(
+        // AI 人声分离排在 ReplayGain / EQ / Sonic 之前，倍速与增益不会绕过它
+        vocalSeparation,
+        gain?.let { ReplayGainAudioProcessor(it, stemMixer) },
+        equalizerGains?.let(::EqualizerAudioProcessor),
+        sonic,
+    ).toTypedArray<AudioProcessor>()
 
     override fun getAudioProcessors(): Array<AudioProcessor> = processors
 

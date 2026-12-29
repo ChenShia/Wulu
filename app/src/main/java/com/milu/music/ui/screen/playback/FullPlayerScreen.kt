@@ -2,9 +2,15 @@ package com.milu.music.ui.screen.playback
 
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -14,13 +20,18 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -68,11 +79,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -87,6 +100,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.ui.semantics.onLongClick
@@ -110,12 +124,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.zIndex
 import com.milu.music.cloud.CloudPlaybackPreferences
 import com.milu.music.model.LyricsTranslationLanguage
 import com.milu.music.model.LyricAnimationMode
 import com.milu.music.R
+import com.milu.music.cloud.cloudSongId
 import com.milu.music.data.library.ArtistGroup
 import com.milu.music.data.library.displayArtistName
 import com.milu.music.model.MusicTrack
@@ -131,6 +148,7 @@ import com.milu.music.model.withTrackMetadata
 import com.milu.music.ui.usesMiuixSmallTopAppBar
 import com.milu.music.ui.screen.settings.LyricsInterfacePreferences
 import com.milu.music.ui.screen.settings.LyricsTranslationPreferences
+import com.milu.music.ui.component.Icon
 import com.milu.music.ui.component.library.ArtworkPreviewOverlay
 import com.milu.music.ui.component.library.ArtworkPreviewRequest
 import com.milu.music.ui.component.library.TrackArtistsSheet
@@ -142,6 +160,8 @@ import com.milu.music.ui.component.playback.BlurredArtworkBackground
 import com.milu.music.ui.component.playback.DynamicFlowBackground
 import com.milu.music.ui.component.playback.DynamicFlowBackgroundState
 import com.milu.music.ui.component.playback.DynamicFlowForeground
+import com.milu.music.ui.component.playback.ElasticSlider
+import com.milu.music.ui.component.playback.rememberElasticSliderState
 import com.milu.music.ui.component.playback.PLAYER_FULL_ARTWORK_CORNER_RADIUS
 import com.milu.music.ui.component.playback.PlaybackArtworkResource
 import com.milu.music.ui.component.playback.PLAYER_TRACK_ARTWORK_CROSSFADE_DURATION_MILLIS
@@ -151,6 +171,7 @@ import com.milu.music.ui.component.liquid.rememberCombinedBackdrop
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -224,6 +245,7 @@ internal fun FullPlayerScreen(
     onAutoLyricsReadingChange: (Boolean) -> Unit,
     onLyricsTranslationLanguageChange: (LyricsTranslationLanguage) -> Unit,
     onDismiss: () -> Unit,
+    onOpenComments: (Long) -> Unit = {},
     onOpenEqualizer: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Boolean,
@@ -238,6 +260,10 @@ internal fun FullPlayerScreen(
     onAutoExtendSleepTimerChange: (Boolean) -> Unit,
     playbackPauseFade: Boolean,
     onPlaybackPauseFadeChange: (Boolean) -> Unit,
+    vocalMixStrength: Float = 0.5f,
+    onVocalMixStrengthChange: (Float) -> Unit = {},
+    playerWeatherMode: com.milu.music.model.PlayerWeatherMode =
+        com.milu.music.model.PlayerWeatherMode.NONE,
     trackTransitionPreferences: @Composable () -> Unit,
     onStartSleepTimer: (Int) -> Unit,
     onCancelSleepTimer: () -> Unit,
@@ -282,7 +308,8 @@ internal fun FullPlayerScreen(
     val immersiveArtwork = immersiveBackdrops != null
     val titleAnimationEnabled = !immersiveArtwork || playerActive
     val circularArtwork = coverShape == CoverShape.CIRCLE
-    val squareArtwork = circularArtwork || coverShape == CoverShape.ROUNDED_RECT
+    val squareArtwork = circularArtwork || coverShape == CoverShape.ROUNDED_RECT || coverShape == CoverShape.IOS
+    val iosPlayer = coverShape == CoverShape.IOS
     val positionState = remember(playbackState) {
         derivedStateOf(structuralEqualityPolicy()) { playbackState.value.positionMs }
     }
@@ -294,6 +321,15 @@ internal fun FullPlayerScreen(
         currentTrack?.let(queueItem::withTrackMetadata) ?: queueItem
     }
     val context = LocalContext.current
+    val cloudLikes = remember(context) {
+        (context.applicationContext as com.milu.music.MeloxApplication).cloudLikes
+    }
+    val cloudSongId = item?.contentUri?.cloudSongId()
+    val cloudLiked by remember(cloudSongId, cloudLikes) {
+        cloudLikes.changes.map { cloudSongId != null && cloudLikes.liked(cloudSongId) }
+    }.collectAsStateWithLifecycle(
+        initialValue = cloudSongId != null && cloudLikes.liked(cloudSongId),
+    )
     val qualityPreferences = remember(context) { CloudPlaybackPreferences(context) }
     var selectedQuality by remember { mutableStateOf(qualityPreferences.quality) }
     val qualityLabel = stringResource(selectedQuality.shortLabelRes())
@@ -340,8 +376,10 @@ internal fun FullPlayerScreen(
     else 0f
     val primaryControlAlpha = (1f - 0.1f * softForegroundWeight).takeIf { softForegroundWeight > 0f }
     val activeLyricAlpha = 1f - 0.2f * softForegroundWeight
-    val artworkCornerRadius = PLAYER_FULL_ARTWORK_CORNER_RADIUS
+    val artworkCornerRadius = if (iosPlayer) 20.dp else PLAYER_FULL_ARTWORK_CORNER_RADIUS
     var playerViewport by remember { mutableStateOf(Rect.Zero) }
+    var codaTitleStartBounds by remember { mutableStateOf<Rect?>(null) }
+    var codaTitleEndBounds by remember { mutableStateOf<Rect?>(null) }
     var immersiveWindowOrigin by remember(immersiveArtwork) { mutableStateOf(Offset.Zero) }
     var measuredImmersiveSlot by remember(immersiveArtwork) { mutableStateOf<ImmersiveArtworkSlot?>(null) }
     var measuredPortraitCenter by remember(immersiveArtwork) { mutableStateOf<Pair<IntSize, Float>?>(null) }
@@ -444,10 +482,29 @@ internal fun FullPlayerScreen(
 
     var selectedArtists by remember { mutableStateOf(emptyList<ArtistGroup>()) }
     val currentArtists = remember(currentTrack, artistGroups) {
-        currentTrack?.let { participatingArtistGroups(it, artistGroups) }.orEmpty()
+        val grouped = currentTrack?.let { participatingArtistGroups(it, artistGroups) }.orEmpty()
+        if (grouped.isNotEmpty() || currentTrack == null) {
+            grouped
+        } else {
+            // Online tracks have no local ArtistGroup entry; derive groups from the
+            // displayed artist string so the header artist name stays tappable.
+            val names = currentTrack.artist
+                ?.split(" / ", " /", "/ ")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            names.mapIndexed { index, name ->
+                ArtistGroup(
+                    key = "online:$index:$name",
+                    name = name,
+                    tracks = listOf(currentTrack),
+                    albumCount = 0,
+                )
+            }
+        }
     }
     val openArtists: (() -> Unit)? =
-        if (interactionEnabled && lyricsPagingEnabled && !immersiveMode && currentArtists.isNotEmpty()) {
+        if (interactionEnabled && !immersiveMode && currentArtists.isNotEmpty()) {
             {
                 if (currentArtists.size == 1) onGoToArtist(currentArtists.single())
                 else selectedArtists = currentArtists
@@ -457,6 +514,10 @@ internal fun FullPlayerScreen(
     var showLyricsSettings by remember { mutableStateOf(false) }
     var showAudioSettings by remember { mutableStateOf(false) }
     var showQualitySettings by remember { mutableStateOf(false) }
+    var showVocalSeparation by remember { mutableStateOf(false) }
+    var weatherProgressBounds by remember { mutableStateOf<Rect?>(null) }
+    var weatherOverlayOrigin by remember { mutableStateOf(Offset.Zero) }
+    var weatherClearToken by remember { mutableIntStateOf(0) }
     var showSleepTimer by remember { mutableStateOf(false) }
     var showTranslationSettings by remember { mutableStateOf(false) }
     var showTimerInterruption by remember { mutableStateOf(false) }
@@ -706,6 +767,24 @@ internal fun FullPlayerScreen(
                 .then(dismissGestureModifier)
                 .then(immersivePreviewGesture),
         ) {
+            if (playerWeatherMode != com.milu.music.model.PlayerWeatherMode.NONE) {
+                com.milu.music.ui.component.playback.PlayerWeatherEffect(
+                    mode = playerWeatherMode,
+                    progressRect = weatherProgressBounds?.let { localWeatherRect(it, weatherOverlayOrigin) },
+                    clearToken = weatherClearToken,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(10f)
+                        .onGloballyPositioned { coordinates ->
+                            val root = coordinates.findRootCoordinates()
+                            weatherOverlayOrigin = root.localBoundingBoxOf(
+                                sourceCoordinates = coordinates,
+                                clipBounds = false,
+                            ).topLeft
+                        },
+                    dark = playbackBackgroundDark,
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -765,12 +844,31 @@ internal fun FullPlayerScreen(
                         Modifier.fillMaxSize().background(emptyBackground),
                     )
                 } else when (playbackBackgroundStyle) {
-                    PlaybackBackgroundStyle.BLURRED_ARTWORK -> BlurredArtworkBackground(
-                        resource = artworkResource,
-                        animate = drawInPlace && playback.isPlaying,
-                        animateArtworkTransition = true,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    PlaybackBackgroundStyle.BLURRED_ARTWORK -> {
+                        BlurredArtworkBackground(
+                            resource = artworkResource,
+                            animate = drawInPlace && playback.isPlaying,
+                            animateArtworkTransition = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        // Apple Music / Flamingo style: tint the whole screen from the blurred
+                        // cover, then darken it enough for white controls to stay legible.
+                        if (iosPlayer) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = 0.18f),
+                                                Color.Black.copy(alpha = 0.30f),
+                                                Color.Black.copy(alpha = 0.38f),
+                                            ),
+                                        ),
+                                    ),
+                            )
+                        }
+                    }
 
                     PlaybackBackgroundStyle.DYNAMIC_FLOW -> DynamicFlowBackground(
                         state = dynamicFlowBackgroundState,
@@ -793,7 +891,7 @@ internal fun FullPlayerScreen(
                         recordingGeneration = frameRecordingGeneration,
                         recordInPlace = recordInPlace,
                         active = playerActive,
-                        onRecorded = onContentLayerRecorded,
+                        onRecorded =                         onContentLayerRecorded,
                     ),
             ) {
                 BoxWithConstraints(
@@ -808,6 +906,26 @@ internal fun FullPlayerScreen(
                         windowHeight = safeContentHeight,
                     )
                     val isLandscape = maxWidth > maxHeight
+                    if (iosPlayer && playerLayout == PlayerLayout.PORTRAIT) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = playerSafeTop + 12.dp)
+                                .playerChromeVisibility(!immersiveMode),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Spacer(
+                                Modifier
+                                    .size(width = 36.dp, height = 4.dp)
+                                    .background(
+                                        color = emphasisControlColor.copy(alpha = 0.45f),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                    ),
+                            )
+                        }
+                    }
+                    val codaSharedTitleActive = playerLayout == PlayerLayout.PORTRAIT &&
+                        !immersiveArtwork && !immersiveMode && lyricsPagingEnabled && item != null
                     val measuredViewportSize = IntSize(constraints.maxWidth, constraints.maxHeight)
                     val artworkSlotModifier = if (immersiveArtwork) {
                         Modifier.onGloballyPositioned { coordinates ->
@@ -993,6 +1111,10 @@ internal fun FullPlayerScreen(
                                         onOpenQualitySettings = { showQualitySettings = true },
                                         qualityLabel = qualityLabel,
                                         onOpenSleepTimer = { showSleepTimer = true },
+                                        onOpenVocalSeparation = { showVocalSeparation = true },
+                                        vocalSeparationActive = kotlin.math.abs(vocalMixStrength - 0.5f) > 0.02f,
+                                        onWeatherSurfaceBounds = { weatherProgressBounds = it },
+                                        onWeatherClear = { weatherClearToken++ },
                                         onOpenQueue = onOpenQueue,
                                         onOpenTrackActions = {
                                             if (currentTrack != null) showTrackActions = true
@@ -1264,6 +1386,10 @@ internal fun FullPlayerScreen(
                                             onOpenQualitySettings = { showQualitySettings = true },
                                             qualityLabel = qualityLabel,
                                             onOpenSleepTimer = { showSleepTimer = true },
+                                        onOpenVocalSeparation = { showVocalSeparation = true },
+                                        vocalSeparationActive = kotlin.math.abs(vocalMixStrength - 0.5f) > 0.02f,
+                                        onWeatherSurfaceBounds = { weatherProgressBounds = it },
+                                        onWeatherClear = { weatherClearToken++ },
                                             onOpenQueue = onOpenQueue,
                                             onOpenTrackActions = {
                                                 if (currentTrack != null) showTrackActions = true
@@ -1287,9 +1413,23 @@ internal fun FullPlayerScreen(
                                     ),
                             )
                         } else {
-                            val contentWidth = playerContentWidth(
-                                maxWidth, PLAYER_PORTRAIT_CONTENT_MAX_WIDTH,
-                            )
+                            // Coda-style portrait player: no top capsule/dynamic island;
+                            // status bar flows straight into the large artwork, and the
+                            // track title/actions sit beneath the cover.
+                            val codaPortrait = !immersiveArtwork
+                            val portraitTopInset = if (iosPlayer) {
+                                playerSafeTop + 34.dp
+                            } else if (codaPortrait) {
+                                playerSafeTop + 12.dp
+                            } else portraitHeaderHeight
+                            val contentWidth = if (iosPlayer) {
+                                (maxWidth - 40.dp).coerceAtLeast(0.dp)
+                                    .coerceAtMost(PLAYER_PORTRAIT_CONTENT_MAX_WIDTH)
+                            } else {
+                                playerContentWidth(
+                                    maxWidth, PLAYER_PORTRAIT_CONTENT_MAX_WIDTH,
+                                )
+                            }
                             val artworkSize = playerArtworkSizeForContent(contentWidth)
                             val artworkContentWidth = playerArtworkAlignmentContentSize(artworkSize)
                             val spacing = playerVerticalSpacing(
@@ -1311,7 +1451,7 @@ internal fun FullPlayerScreen(
                             PortraitPlayerLayout(
                                 spacing = spacing.copy(artworkToProgress = 0.dp),
                                 artworkBottomOverlap = progressTrackInset,
-                                artworkTopPadding = portraitHeaderHeight,
+                                artworkTopPadding = portraitTopInset,
                                 artworkSlotModifier = artworkSlotModifier,
                                 overlayDetails = true,
                                 controlsHiddenProgress = controlsHiddenProgress,
@@ -1419,7 +1559,7 @@ internal fun FullPlayerScreen(
                                                 color = emphasisControlColor,
                                                 previewPositionMs = artworkLyricPreview,
                                                 modifier = Modifier
-                                                    .padding(top = portraitHeaderHeight)
+                                                    .padding(top = portraitTopInset)
                                                     .fillMaxWidth().height(artworkHeight)
                                                     .padding(bottom = spacing.artworkToProgress + progressTrackInset)
                                                     .then(overscrollModifier),
@@ -1456,6 +1596,137 @@ internal fun FullPlayerScreen(
                                     )
                                 },
                                 detailsContent = {
+                                    val detailsFullWidth = maxWidth
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                    if (codaPortrait) {
+                                        PlayerHeader(
+                                            item = item,
+                                            trackChangeDirection = playback.trackChangeDirection,
+                                            titleAnimationEnabled = titleAnimationEnabled,
+                                            titleColor = emphasisControlColor,
+                                            artistColor = controlColor,
+                                            leftAligned = true,
+                                            leadingInset = ((detailsFullWidth - artworkContentWidth) / 2 -
+                                                PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH).coerceAtLeast(0.dp),
+                                            titleSlotHeight = playerHeaderTitleSlotHeight,
+                                            artistSlotHeight = playerHeaderArtistSlotHeight,
+                                            onOpenArtists = openArtists,
+                                            hideTitleContent = codaSharedTitleActive,
+                                            titleAnchorReporter = if (codaSharedTitleActive) {
+                                                { bounds ->
+                                                    // Freeze the origin at the settled cover page. The cover page's
+                                                    // layout shifts downward as the lyrics page takes over, so
+                                                    // following live bounds makes the shared title lag behind.
+                                                    if (pagerState.currentPage == 0 &&
+                                                        pagerState.currentPageOffsetFraction <= 0.001f
+                                                    ) {
+                                                        codaTitleStartBounds = bounds
+                                                    }
+                                                }
+                                            } else null,
+                                            trailingActions = {
+                                                if (iosPlayer) {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(38.dp)
+                                                                .background(
+                                                                    color = emphasisControlColor.copy(alpha = 0.16f),
+                                                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                                                )
+                                                                .clickable(
+                                                                    enabled = !immersiveMode && cloudSongId != null,
+                                                                    onClick = { cloudSongId?.let(cloudLikes::toggle) },
+                                                                ),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            com.milu.music.ui.component.AnimatedHeartIcon(
+                                                                liked = cloudLiked,
+                                                                color = com.milu.music.ui.component.CloudLikeRed,
+                                                                outlineColor = emphasisControlColor,
+                                                                modifier = Modifier.size(22.dp),
+                                                            )
+                                                        }
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(38.dp)
+                                                                .background(
+                                                                    color = emphasisControlColor.copy(alpha = 0.16f),
+                                                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                                                ),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            PlayerIconButton(
+                                                                icon = MiuixIcons.Symbol.More.toImageVector(),
+                                                                description = stringResource(R.string.track_actions),
+                                                                size = 20.dp,
+                                                                tint = emphasisControlColor,
+                                                                enabled = !immersiveMode,
+                                                                onClick = {
+                                                                    if (currentTrack != null) showTrackActions = true
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                PlayerIconButton(
+                                                    icon = MiuixIcons.Symbol.Messages.toImageVector(),
+                                                    description = "评论",
+                                                    size = 23.dp,
+                                                    tint = emphasisControlColor,
+                                                    enabled = !immersiveMode && item?.contentUri?.cloudSongId() != null,
+                                                    onClick = {
+                                                        item?.contentUri?.cloudSongId()?.let(onOpenComments)
+                                                    },
+                                                )
+                                                PlayerIconButton(
+                                                    icon = MiuixIcons.Symbol.Playlist.toImageVector(),
+                                                    description = stringResource(R.string.open_queue),
+                                                    size = 24.dp,
+                                                    tint = emphasisControlColor,
+                                                    enabled = !immersiveMode,
+                                                    onClick = onOpenQueue,
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clickable(
+                                                            enabled = !immersiveMode && cloudSongId != null,
+                                                            onClick = { cloudSongId?.let(cloudLikes::toggle) },
+                                                        ),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    com.milu.music.ui.component.AnimatedHeartIcon(
+                                                        liked = cloudLiked,
+                                                        color = com.milu.music.ui.component.CloudLikeRed,
+                                                        outlineColor = emphasisControlColor,
+                                                        modifier = Modifier.size(26.dp),
+                                                    )
+                                                }
+                                                PlayerIconButton(
+                                                    icon = MiuixIcons.Symbol.More.toImageVector(),
+                                                    description = stringResource(R.string.track_actions),
+                                                    size = 24.dp,
+                                                    tint = emphasisControlColor,
+                                                    enabled = !immersiveMode,
+                                                    onClick = {
+                                                        if (currentTrack != null) showTrackActions = true
+                                                    },
+                                                )
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .width(detailsFullWidth - 32.dp)
+                                                .playerChromeVisibility(!immersiveMode),
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                    }
                                     PlayerDetails(
                                         primaryControlAlpha = primaryControlAlpha,
                                         primaryControlsBackdrop = controlsBackdrop,
@@ -1469,10 +1740,24 @@ internal fun FullPlayerScreen(
                                         onToggleImmersiveMode = onToggleImmersiveMode,
                                         modifier = Modifier.fillMaxWidth(),
                                         contentWidth = artworkContentWidth,
-                                        secondaryControlsWidth = maxWidth,
+                                        secondaryControlsWidth = detailsFullWidth,
                                         spacing = spacing,
                                         playback = playback,
                                         positionMs = playbackPosition,
+                                        iosQualityBadge = qualityLabel.takeIf { iosPlayer },
+                                        iosSecondaryControls = if (iosPlayer) {
+                                            {
+                                                IosPlayerSecondaryControls(
+                                                    color = emphasisControlColor.copy(alpha = 0.82f),
+                                                    enabled = !immersiveMode,
+                                                    onOpenComments = {
+                                                        item?.contentUri?.cloudSongId()?.let(onOpenComments)
+                                                    },
+                                                    onOpenSound = { showVocalSeparation = true },
+                                                    onOpenQueue = onOpenQueue,
+                                                )
+                                            }
+                                        } else null,
                                         emphasisControlColor = emphasisControlColor,
                                         onTogglePlayPause = onTogglePlayPauseFromPlayer,
                                         onPrevious = onPrevious,
@@ -1483,6 +1768,10 @@ internal fun FullPlayerScreen(
                                         onOpenQualitySettings = { showQualitySettings = true },
                                         qualityLabel = qualityLabel,
                                         onOpenSleepTimer = { showSleepTimer = true },
+                                        onOpenVocalSeparation = { showVocalSeparation = true },
+                                        vocalSeparationActive = kotlin.math.abs(vocalMixStrength - 0.5f) > 0.02f,
+                                        onWeatherSurfaceBounds = { weatherProgressBounds = it },
+                                        onWeatherClear = { weatherClearToken++ },
                                         onOpenQueue = onOpenQueue,
                                         onOpenTrackActions = {
                                             if (currentTrack != null) {
@@ -1490,12 +1779,18 @@ internal fun FullPlayerScreen(
                                             }
                                         },
                                     )
+                                    }
                                 },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
-                    if (playerLayout == PlayerLayout.PORTRAIT) {
+                    // In Coda portrait mode the cover page shows no top title/island;
+                    // the title lives below the artwork. On the lyrics page, fade and slide
+                    // the header up in lockstep with the artwork transition instead of popping in.
+                    if (playerLayout == PlayerLayout.PORTRAIT &&
+                        (immersiveArtwork || lyricsActive || lyricsPagingEnabled)
+                    ) {
                         val lyricsCoverSize = if (item != null) {
                             minOf(PORTRAIT_LYRICS_ARTWORK_SIZE, portraitArtworkContentWidth / 3f)
                         } else 0.dp
@@ -1513,10 +1808,17 @@ internal fun FullPlayerScreen(
                                     Rect(left, top, left + edge, top + edge)
                             }
                         } else Modifier
+                        val lyricsHeaderProgress = if (lyricsPagingEnabled) portraitLyricsProgress.value else 1f
                         Column(
                             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                                 .then(if (!immersiveMode) dismissGestureModifier else Modifier)
                                 .playerChromeVisibility(!immersiveMode)
+                                .then(
+                                    if (codaSharedTitleActive) Modifier else Modifier.graphicsLayer {
+                                        alpha = lyricsHeaderProgress
+                                        translationY = (1f - lyricsHeaderProgress) * 28.dp.toPx()
+                                    },
+                                )
                                 .padding(top = headerTopPadding),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -1535,6 +1837,10 @@ internal fun FullPlayerScreen(
                                 lyricsCoverProgress = lyricsCoverProgress,
                                 lyricsCoverSize = lyricsCoverSize,
                                 onOpenArtists = openArtists,
+                                hideTitleContent = codaSharedTitleActive,
+                                titleAnchorReporter = if (codaSharedTitleActive) {
+                                    { codaTitleEndBounds = it }
+                                } else null,
                                 onArtistDoubleTap = onTogglePlayPause.takeIf { headerPlaybackGesturesEnabled },
                                 modifier = Modifier
                                     .width(portraitArtworkContentWidth)
@@ -1550,6 +1856,36 @@ internal fun FullPlayerScreen(
                                     ),
                             )
                             Spacer(Modifier.height(headerSpacing))
+                        }
+                        // Shared-element transition: the same title/artist block travels
+                        // continuously from the cover page's bottom row to the lyrics header.
+                        if (codaSharedTitleActive) {
+                            val startBounds = codaTitleStartBounds
+                            val endBounds = codaTitleEndBounds
+                            if (startBounds != null && endBounds != null) {
+                                val sharedProgress = if (lyricsPagingEnabled) portraitLyricsProgress.value else 0f
+                                val origin = playerViewport.topLeft
+                                val start = startBounds.translate(-origin)
+                                val end = endBounds.translate(-origin)
+                                CodaSharedTrackTitle(
+                                    item = item,
+                                    titleColor = emphasisControlColor,
+                                    artistColor = controlColor,
+                                    onOpenArtists = openArtists,
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .absoluteOffset {
+                                            IntOffset(
+                                                lerp(start.left, end.left, sharedProgress).roundToInt(),
+                                                lerp(start.top, end.top, sharedProgress).roundToInt(),
+                                            )
+                                        }
+                                        .width(with(density) {
+                                            lerp(start.width, end.width, sharedProgress).toDp()
+                                        }.coerceAtLeast(0.dp))
+                                        .playerChromeVisibility(!immersiveMode),
+                                )
+                            }
                         }
                     }
                     }
@@ -1681,6 +2017,12 @@ internal fun FullPlayerScreen(
                         qualityPreferences.quality = quality
                     },
                     onDismiss = { showQualitySettings = false },
+                )
+                VocalSeparationSheet(
+                    show = showVocalSeparation,
+                    strength = vocalMixStrength,
+                    onStrengthChange = onVocalMixStrengthChange,
+                    onDismiss = { showVocalSeparation = false },
                 )
                 OverlayDialog(
                     show = showTimerInterruption,
@@ -2006,8 +2348,12 @@ private fun PlayerHeader(
     onOpenArtists: (() -> Unit)? = null,
     onArtistDoubleTap: (() -> Unit)? = null,
     headerCenterOffsetPx: Float = 0f,
+    leadingInset: Dp = 0.dp,
     lyricsCoverProgress: State<Float>? = null,
     lyricsCoverSize: Dp = 0.dp,
+    hideTitleContent: Boolean = false,
+    titleAnchorReporter: ((Rect) -> Unit)? = null,
+    trailingActions: (@Composable () -> Unit)? = null,
 ) {
     val direction = remember(item?.contentUri) { trackChangeDirection }
     val header = PlayerHeaderContent(
@@ -2070,11 +2416,12 @@ private fun PlayerHeader(
             )
         }
     }
-    Box(modifier = modifier.fillMaxWidth().then(lyricsCoverInset)) {
+    Box(modifier = modifier.fillMaxWidth().padding(start = leadingInset).then(lyricsCoverInset)) {
         Box(
             modifier = Modifier
                 .expandLeftForMarquee(PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH)
                 .fillMaxWidth()
+                .then(if (trailingActions != null) Modifier.padding(end = 192.dp) else Modifier)
                 .playerHeaderEdgeMask(),
         ) {
             headerTransition.AnimatedContent(
@@ -2113,7 +2460,16 @@ private fun PlayerHeader(
                     )
                 }
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(
+                        if (titleAnchorReporter != null) Modifier.onGloballyPositioned { coordinates ->
+                            titleAnchorReporter(
+                                coordinates.findRootCoordinates().localBoundingBoxOf(
+                                    sourceCoordinates = coordinates,
+                                    clipBounds = false,
+                                ),
+                            )
+                        } else Modifier,
+                    ),
                     horizontalAlignment = if (leftAligned) Alignment.Start else Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
@@ -2121,68 +2477,156 @@ private fun PlayerHeader(
                         modifier = Modifier.fillMaxWidth().heightIn(min = titleSlotHeight),
                         contentAlignment = if (leftAligned) Alignment.CenterStart else Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().then(titleMarquee),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Text(
-                                text = target.title,
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(start = PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH),
-                                style = MiuixTheme.textStyles.title3.copy(
-                                    lineHeight = PLAYER_HEADER_TITLE_LINE_HEIGHT,
-                                ),
-                                color = titleColor,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Start,
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip,
-                                onTextLayout = if (lyricsCoverProgress == null) {
-                                    { titleLayout = it }
-                                } else null,
-                            )
+                        if (!hideTitleContent) {
+                            // Vue Bits "BlurText" reveal: the incoming track title starts
+                            // soft-focused and settles crisply into place over 380ms.
+                            val blurFocus = remember(target.trackKey) { Animatable(0f) }
+                            LaunchedEffect(target.trackKey, titleAnimationEnabled) {
+                                if (titleAnimationEnabled) {
+                                    blurFocus.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = 380,
+                                            easing = FastOutSlowInEasing,
+                                        ),
+                                    )
+                                } else {
+                                    blurFocus.snapTo(1f)
+                                }
+                            }
+                            val focus = blurFocus.value
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(titleMarquee)
+                                    .graphicsLayer {
+                                        translationY = (1f - focus) * 18f
+                                        alpha = 0.45f + 0.55f * focus
+                                    }
+                                    .then(
+                                        if (focus < 0.995f) Modifier.blur(10.dp * (1f - focus))
+                                        else Modifier,
+                                    ),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = target.title,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(start = PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH),
+                                    style = MiuixTheme.textStyles.title3.copy(
+                                        lineHeight = PLAYER_HEADER_TITLE_LINE_HEIGHT,
+                                    ),
+                                    color = titleColor,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip,
+                                    onTextLayout = if (lyricsCoverProgress == null) {
+                                        { titleLayout = it }
+                                    } else null,
+                                )
+                            }
                         }
                     }
-                    Layout(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = artistSlotHeight)
-                            .padding(start = PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH),
-                        content = {
-                            Text(
-                                text = playerHeaderArtistText(target.artist),
-                                modifier = Modifier.playerArtistTextAction(
-                                    onOpenArtists = onOpenArtists.takeIf { target.trackKey == header.trackKey },
-                                    onTogglePlayPause = onArtistDoubleTap,
-                                ),
-                                style = MiuixTheme.textStyles.body2.copy(
-                                    fontSize = 14.sp,
-                                    lineHeight = PLAYER_HEADER_ARTIST_LINE_HEIGHT,
-                                ),
-                                color = artistColor,
-                                textAlign = TextAlign.Start,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    ) { measurables, constraints ->
-                        val text = measurables.single()
-                        val placeable = text.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                        val rowSize = IntSize(constraints.maxWidth, constraints.constrainHeight(placeable.height))
-                        val textSize = IntSize(placeable.width, placeable.height)
-                        val position = if (lyricsTextOffset != null) {
-                            val start = Alignment.CenterStart.align(textSize, rowSize, layoutDirection)
-                            val textWidth = if (placeable.width == rowSize.width &&
-                                lyricsCoverProgress?.value != 1f && preferredAlignment.value > 0f
-                            ) text.maxIntrinsicWidth(placeable.height) else placeable.width
-                            val offset = lyricsTextOffset(rowSize.width.toFloat(), textWidth.toFloat()).roundToInt()
-                            start.copy(x = start.x + if (layoutDirection == LayoutDirection.Ltr) offset else -offset)
-                        } else artistAlignment.align(textSize, rowSize, layoutDirection)
-                        layout(rowSize.width, rowSize.height) {
-                            placeable.place(position)
+                    if (hideTitleContent) {
+                        Spacer(
+                            Modifier.fillMaxWidth().heightIn(min = artistSlotHeight)
+                                .padding(start = PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH),
+                        )
+                    } else {
+                        Layout(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = artistSlotHeight)
+                                .padding(start = PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH),
+                            content = {
+                                Text(
+                                    text = playerHeaderArtistText(target.artist),
+                                    modifier = Modifier.playerArtistTextAction(
+                                        onOpenArtists = onOpenArtists.takeIf { target.trackKey == header.trackKey },
+                                        onTogglePlayPause = onArtistDoubleTap,
+                                    ),
+                                    style = MiuixTheme.textStyles.body2.copy(
+                                        fontSize = 14.sp,
+                                        lineHeight = PLAYER_HEADER_ARTIST_LINE_HEIGHT,
+                                    ),
+                                    color = artistColor,
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        ) { measurables, constraints ->
+                            val text = measurables.single()
+                            val placeable = text.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                            val rowSize = IntSize(constraints.maxWidth, constraints.constrainHeight(placeable.height))
+                            val textSize = IntSize(placeable.width, placeable.height)
+                            val position = if (lyricsTextOffset != null) {
+                                val start = Alignment.CenterStart.align(textSize, rowSize, layoutDirection)
+                                val textWidth = if (placeable.width == rowSize.width &&
+                                    lyricsCoverProgress?.value != 1f && preferredAlignment.value > 0f
+                                ) text.maxIntrinsicWidth(placeable.height) else placeable.width
+                                val offset = lyricsTextOffset(rowSize.width.toFloat(), textWidth.toFloat()).roundToInt()
+                                start.copy(x = start.x + if (layoutDirection == LayoutDirection.Ltr) offset else -offset)
+                            } else artistAlignment.align(textSize, rowSize, layoutDirection)
+                            layout(rowSize.width, rowSize.height) {
+                                placeable.place(position)
+                            }
                         }
                     }
                 }
             }
         }
+        if (trailingActions != null) {
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { trailingActions() }
+        }
+    }
+}
+
+/** The single moving title/artist block used for the cover → lyrics shared transition. */
+@Composable
+private fun CodaSharedTrackTitle(
+    item: PlaybackQueueItem?,
+    titleColor: Color,
+    artistColor: Color,
+    onOpenArtists: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val title = item?.title ?: stringResource(R.string.mini_player_title)
+    val artist = displayArtistName(item?.artist)
+        ?: stringResource(R.string.music_unknown_artist)
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH),
+            style = MiuixTheme.textStyles.title3.copy(
+                lineHeight = PLAYER_HEADER_TITLE_LINE_HEIGHT,
+            ),
+            color = titleColor,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Start,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = playerHeaderArtistText(artist),
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = PLAYER_HEADER_TITLE_EDGE_FADE_WIDTH)
+                .then(if (onOpenArtists != null) Modifier.clickable(onClick = onOpenArtists) else Modifier),
+            style = MiuixTheme.textStyles.body2.copy(
+                fontSize = 14.sp,
+                lineHeight = PLAYER_HEADER_ARTIST_LINE_HEIGHT,
+            ),
+            color = artistColor,
+            textAlign = TextAlign.Start,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -2223,3 +2667,177 @@ internal fun progressGestureIsDrag(
     horizontalDistancePx: Float,
     touchSlopPx: Float,
 ): Boolean = abs(horizontalDistancePx) >= touchSlopPx
+
+private fun localWeatherRect(bounds: Rect, origin: Offset): Rect = Rect(
+    left = bounds.left - origin.x,
+    top = bounds.top - origin.y,
+    right = bounds.right - origin.x,
+    bottom = bounds.bottom - origin.y,
+)
+
+/**
+ * Apple Music / Flamingo style bottom section: system volume slider plus the
+ * three circular glass actions (comments, audio route / sound, queue).
+ */
+@Composable
+private fun IosPlayerSecondaryControls(
+    color: Color,
+    enabled: Boolean,
+    onOpenComments: () -> Unit,
+    onOpenSound: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    val maxVolume = remember(audioManager) {
+        audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
+    }
+    var volume by remember(audioManager) {
+        mutableIntStateOf(audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0)
+    }
+    DisposableEffect(context, audioManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                volume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+            }
+        }
+        runCatching {
+            context.registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    val volumeFraction = if (maxVolume > 0) (volume.toFloat() / maxVolume).coerceIn(0f, 1f) else 0f
+    val setVolumeFraction: (Float) -> Unit = { fraction ->
+        if (enabled && maxVolume > 0) {
+            val target = (fraction.coerceIn(0f, 1f) * maxVolume).roundToInt()
+            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+    }
+    val volumeElastic = rememberElasticSliderState(
+        thickness = 7.dp,
+        activeThickness = 14.dp,
+        maxStretch = 50.dp,
+        bounce = 0.5f,
+        restOpacity = 1f,
+        initialFraction = volumeFraction,
+    )
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IosSpeakerIcon(color = color.copy(alpha = 0.8f), compact = true)
+            ElasticSlider(
+                value = volumeFraction,
+                onValueChange = setVolumeFraction,
+                onValueChangeEnd = {},
+                activeColor = color,
+                trackColor = color.copy(alpha = 0.28f),
+                enabled = enabled,
+                state = volumeElastic,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp)
+                    .graphicsLayer { outsets = LayerOutsets(left = 56.dp, right = 56.dp) },
+            )
+            IosSpeakerIcon(color = color.copy(alpha = 0.8f), compact = false)
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IosGlassAction(enabled = enabled, color = color, onClick = onOpenComments) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Messages.toImageVector(),
+                    contentDescription = "评论",
+                    modifier = Modifier.size(22.dp),
+                    tint = color,
+                )
+            }
+            IosGlassAction(enabled = enabled, color = color, onClick = onOpenSound) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.SoundWave.toImageVector(),
+                    contentDescription = stringResource(R.string.vocal_sep_title),
+                    modifier = Modifier.size(22.dp),
+                    tint = color,
+                )
+            }
+            IosGlassAction(enabled = enabled, color = color, onClick = onOpenQueue) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Playlist.toImageVector(),
+                    contentDescription = stringResource(R.string.open_queue),
+                    modifier = Modifier.size(22.dp),
+                    tint = color,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosGlassAction(
+    enabled: Boolean,
+    color: Color,
+    onClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .background(
+                color = color.copy(alpha = 0.16f),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            )
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+@Composable
+private fun IosSpeakerIcon(color: Color, compact: Boolean, modifier: Modifier = Modifier) {
+    val stroke = with(androidx.compose.ui.platform.LocalDensity.current) { 1.8.dp.toPx() }
+    androidx.compose.foundation.Canvas(modifier = modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val speaker = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, h * 0.35f)
+            lineTo(w * 0.30f, h * 0.35f)
+            lineTo(w * 0.60f, h * 0.10f)
+            lineTo(w * 0.60f, h * 0.90f)
+            lineTo(w * 0.30f, h * 0.65f)
+            lineTo(0f, h * 0.65f)
+            close()
+        }
+        drawPath(speaker, color)
+        val arcCount = if (compact) 1 else 2
+        for (i in 0 until arcCount) {
+            val inset = w * (0.64f + i * 0.16f)
+            drawArc(
+                color = color,
+                startAngle = -48f,
+                sweepAngle = 96f,
+                useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, h * (0.18f + i * 0.08f)),
+                size = androidx.compose.ui.geometry.Size(
+                    w * (0.28f - i * 0.06f),
+                    h * (0.64f - i * 0.16f),
+                ),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+            )
+        }
+    }
+}

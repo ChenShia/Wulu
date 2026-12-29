@@ -454,21 +454,25 @@ fun LiquidGlassNavigationBar(
                 verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                 horizontalAlignment = CenterHorizontally,
             ) {
-                BadgedBox(badge = { badge(index)?.invoke() }) {
-                    Icon(
-                        modifier = Modifier.size(22.dp),
-                        imageVector = item.icon,
-                        // Decorative: the adjacent label names the item; avoids TalkBack double-read.
-                        contentDescription = null,
+                if (item.icon.defaultWidth != 0.dp) {
+                    BadgedBox(badge = { badge(index)?.invoke() }) {
+                        Icon(
+                            modifier = Modifier.size(22.dp),
+                            imageVector = item.icon,
+                            // Decorative: the adjacent label names the item; avoids TalkBack double-read.
+                            contentDescription = null,
+                        )
+                    }
+                }
+                if (item.label.isNotEmpty()) {
+                    Text(
+                        text = item.label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = item.label,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

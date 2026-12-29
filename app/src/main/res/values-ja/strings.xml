@@ -22,7 +22,7 @@
     <string name="playlist_remove_selected_message">選択した %1$d 曲をこのプレイリストから削除しますか？</string>
     <string name="playlist_remove_selected_cancel">キャンセル</string>
     <string name="playlist_remove_selected_confirm">確認</string>
-    <string name="app_name">弥乐 Miuix</string>
+    <string name="app_name">呜噜</string>
 
     <string name="navigation_home">ホーム</string>
     <string name="navigation_music">曲</string>
@@ -192,7 +192,7 @@
 
     <string name="no_track_selected">曲が選択されていません</string>
     <string name="player_time_unavailable">--:--</string>
-    <string name="mini_player_title">弥乐 Miuix</string>
+    <string name="mini_player_title">Miuix</string>
     <string name="mini_player_empty">再生中の曲はありません</string>
     <string name="play">再生</string>
     <string name="pause">一時停止</string>
@@ -582,4 +582,12 @@
     <string name="welcome_continue">続ける</string>
     <string name="lyrics_advance">次の行を早めに表示</string>
     <string name="lyrics_advance_summary">文字単位のタイミングがある歌詞では、次の行を最大 2 秒早く表示します。各文字のアニメーションは元のタイミングのままです（複数の歌い手がいる歌詞は対象外）。</string>
+    <string name="widget_music_label">ミュージックプレイヤー</string>
+    <string name="widget_music_description">再生操作付き 2×2 ホーム画面ウィジェット</string>
+    <string name="widget_music_empty_title">Wulu</string>
+    <string name="widget_music_empty_artist">再生中ではありません</string>
+    <string name="widget_music_artwork_desc">アルバムアートワーク</string>
+    <string name="widget_music_previous_desc">前の曲</string>
+    <string name="widget_music_play_desc">再生または一時停止</string>
+    <string name="widget_music_next_desc">次の曲</string>
 </resources>

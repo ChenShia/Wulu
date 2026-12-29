@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
 import com.milu.music.model.AppSettings
 import com.milu.music.model.DynamicColorSource
 import com.milu.music.model.ThemeMode
@@ -21,6 +22,7 @@ import com.milu.music.model.effectiveThemeMode
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.TextStyles
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 
@@ -64,7 +66,8 @@ fun MeloxTheme(
             keyColor = dynamicKeyColor,
         )
     }
-    MiuixTheme(controller = controller) {
+    val boldTextStyles = rememberBoldTextStyles()
+    MiuixTheme(controller = controller, textStyles = boldTextStyles) {
         // Keep the content tree stable and retain the controller's Monet component defaults.
         // Only artwork transitions need an independent palette snapshot.
         val targetColors = if (paletteTarget.animateArtworkChanges) {
@@ -74,7 +77,32 @@ fun MeloxTheme(
         }
         MiuixTheme(
             colors = rememberAnimatedThemeColors(targetColors, paletteTarget),
+            textStyles = boldTextStyles,
             content = content,
+        )
+    }
+}
+
+/** Gives titles and section headings a bolder weight than Miuix's default thin typography. */
+@Composable
+private fun rememberBoldTextStyles(): TextStyles {
+    val base = MiuixTheme.textStyles
+    return remember(base) {
+        TextStyles(
+            main = base.main,
+            paragraph = base.paragraph,
+            body1 = base.body1,
+            body2 = base.body2,
+            button = base.button.copy(fontWeight = FontWeight.SemiBold),
+            footnote1 = base.footnote1,
+            footnote2 = base.footnote2,
+            headline1 = base.headline1.copy(fontWeight = FontWeight.Bold),
+            headline2 = base.headline2.copy(fontWeight = FontWeight.Bold),
+            subtitle = base.subtitle.copy(fontWeight = FontWeight.SemiBold),
+            title1 = base.title1.copy(fontWeight = FontWeight.Bold),
+            title2 = base.title2.copy(fontWeight = FontWeight.Bold),
+            title3 = base.title3.copy(fontWeight = FontWeight.Bold),
+            title4 = base.title4.copy(fontWeight = FontWeight.Bold),
         )
     }
 }

@@ -2,28 +2,41 @@ package com.milu.music.ui.screen.playlist
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,9 +47,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -44,11 +64,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milu.cloud.api.CloudAlbum
 import com.milu.cloud.api.CloudAlbumDetail
 import com.milu.cloud.api.CloudArtistDetail
 import com.milu.cloud.api.CloudMusicRepository
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
+import com.milu.music.ui.component.TopAppBar
+import com.milu.music.ui.component.TopBarBackdrop
 import com.milu.music.MeloxApplication
 import com.milu.music.R
 import com.milu.music.cloud.toMusicTrack
@@ -64,15 +91,18 @@ import com.milu.music.ui.component.TopAppBar
 import com.milu.music.ui.component.TopBarBackdrop
 import com.milu.music.ui.component.adjustPadding
 import com.milu.music.ui.component.library.CloudPlaylistArtwork
+import com.milu.music.ui.component.library.rememberCloudPlaylistArtworkColor
 import com.milu.music.ui.component.library.MusicTrackDescriptionMode
 import com.milu.music.ui.component.library.MusicTrackRow
 import com.milu.music.ui.component.navigationBackIcon
 import com.milu.music.ui.component.overScrollVertical
 import com.milu.music.ui.component.topBarIconSize
 import com.milu.music.ui.screen.library.CloudArtistSongsState
+import com.milu.music.ui.screen.playback.immersiveBackdropTone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -83,11 +113,45 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private const val CLOUD_ARTIST_ALBUMS_PAGE_SIZE = 30
 private const val CLOUD_ARTIST_HOT_SONG_LIMIT = 20
+private const val CLOUD_ARTIST_HOT_PAGE_SIZE = 5
+
+/**
+ * MeloX-style immersive detail palette: area-average the avatar, split at the
+ * 0.52 luminance threshold, mix toward 0.055 (dark) or 0.94 (light), then
+ * retain part of the original chroma so the whole artist page inherits one
+ * dominant hue while white text stays readable.
+ */
+private fun meloxArtistTone(base: Color): Color {
+    val r = base.red.coerceIn(0f, 1f)
+    val g = base.green.coerceIn(0f, 1f)
+    val b = base.blue.coerceIn(0f, 1f)
+    val luminance = r * 0.2126f + g * 0.7152f + b * 0.0722f
+    val dark = luminance < 0.52f
+    val neutral = if (dark) 0.055f else 0.94f
+    val sourceWeight = if (dark) 0.38f else 0.30f
+    val neutralWeight = 1f - sourceWeight
+    var red = (r * sourceWeight + neutral * neutralWeight).coerceIn(0f, 1f)
+    var green = (g * sourceWeight + neutral * neutralWeight).coerceIn(0f, 1f)
+    var blue = (b * sourceWeight + neutral * neutralWeight).coerceIn(0f, 1f)
+    red += (r - red) * 0.30f
+    green += (g - green) * 0.30f
+    blue += (b - blue) * 0.30f
+    val mixedLuminance = red * 0.2126f + green * 0.7152f + blue * 0.0722f
+    if (mixedLuminance > 0.34f) {
+        val scale = 0.34f / mixedLuminance
+        red = (red * scale).coerceIn(0f, 1f)
+        green = (green * scale).coerceIn(0f, 1f)
+        blue = (blue * scale).coerceIn(0f, 1f)
+    }
+    return Color(red, green, blue, 1f)
+}
 private val CloudArtistAvatarSize = 116.dp
 private val CloudArtistAlbumCardWidth = 144.dp
 private val CloudArtistAlbumCornerRadius = 14.dp
@@ -105,6 +169,8 @@ fun CloudAlbumDetailScreen(
     onShufflePlay: (List<MusicTrack>) -> Unit,
     onAddToQueue: (List<MusicTrack>, QueueInsertion, () -> Unit) -> Unit,
     onAddToPlaylist: (MusicTrack) -> Unit,
+    onOpenArtist: (Long) -> Unit = {},
+    onOpenAlbumComments: (Long, String) -> Unit = { _, _ -> },
     miniPlayerTop: Float? = null,
     playerContentBounds: Rect = Rect.Zero,
 ) {
@@ -114,6 +180,9 @@ fun CloudAlbumDetailScreen(
     }
     val authState by cloud.auth.state.collectAsStateWithLifecycle()
     val accountKey = authState.active?.let { it.id to authState.revision }
+    val subscribedAlbums by cloud.music.subscribedAlbums.collectAsStateWithLifecycle()
+    val albumSubscribed = remember(albumId, subscribedAlbums) { subscribedAlbums.any { it.id == albumId } }
+    val scope = rememberCoroutineScope()
     var detail by remember(albumId, cloud.music, accountKey) { mutableStateOf<CloudAlbumDetail?>(null) }
     var loading by remember(albumId, cloud.music, accountKey) { mutableStateOf(true) }
     var failed by remember(albumId, cloud.music, accountKey) { mutableStateOf(false) }
@@ -135,6 +204,32 @@ fun CloudAlbumDetailScreen(
     }
     var sortConfig by remember(albumId) { mutableStateOf(PlaylistSortConfig()) }
     val tracks = detail?.tracks.orEmpty()
+    val loadedDetail = detail
+    if (loadedDetail != null && selectionExitRequest == 0) {
+        CodaAlbumDetailContent(
+            detail = loadedDetail,
+            currentTrackId = currentTrackId,
+            currentTrackContentUri = currentTrackContentUri,
+            bottomContentPadding = bottomContentPadding,
+            onBack = onBack,
+            onTrackClick = onTrackClick,
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+            subscribed = albumSubscribed,
+            onToggleSubscribe = { target ->
+                scope.launch {
+                    try {
+                        cloud.music.setAlbumSubscribed(albumId, target)
+                    } catch (_: Exception) {
+                        // Login state is handled by the cloud account screen.
+                    }
+                }
+            },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbumComments = onOpenAlbumComments,
+        )
+        return
+    }
     val localPlaylist = remember(detail, albumId) {
         cloudTracksAsLocalPlaylist(
             id = "cloud-album:$albumId",
@@ -243,7 +338,16 @@ fun CloudArtistDetailScreen(
     }
     var selectedTrack by remember { mutableStateOf<MusicTrack?>(null) }
     val listState = rememberLazyListState()
-    val scrollBehavior = MiuixScrollBehavior()
+    val artistStickyBar by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 160
+        }
+    }
+    val artistStickyAlpha by animateFloatAsState(
+        targetValue = if (artistStickyBar) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "artistStickyBar",
+    )
     val navigator = LocalCloudNavigator.current
     val allSongs = songs.tracks
     val hotSongs = remember(profile, allSongs) {
@@ -283,78 +387,190 @@ fun CloudArtistDetailScreen(
             songs.loadMore()
         }
     }
-    PageScaffold(
-        topBar = {
-            TopBarBackdrop {
-                TopAppBar(
-                    title = artistName,
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
+    // Immersive avatar-derived color wash, matching the reference artist experience.
+    val artistBackdrop = rememberLayerBackdrop()
+    val miuixArtistBarBackdrop = top.yukonga.miuix.kmp.blur.rememberLayerBackdrop()
+    val extractedColor = rememberCloudPlaylistArtworkColor(artistId, profile?.avatar)
+    val targetTone = remember(extractedColor) {
+        meloxArtistTone(extractedColor ?: Color(0xFF2B3A55))
+    }
+    val tone by animateColorAsState(targetTone, tween(420), label = "artistImmersiveTone")
+    val deepTone = remember(tone) { lerp(tone, Color(0xFF090B0F), 0.54f) }
+    val darkThemeController = remember { ThemeController(colorSchemeMode = ColorSchemeMode.Dark) }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var followed by remember(artistId, profile) { mutableStateOf(profile?.followed ?: false) }
+    LaunchedEffect(artistId, profile) {
+        followed = profile?.followed ?: false
+    }
+    val toggleFollow: () -> Unit = {
+        val next = !followed
+        followed = next
+        scope.launch {
+            try {
+                cloud.music.setArtistFollowed(artistId, next)
+            } catch (_: Exception) {
+                followed = !next
+            }
+        }
+    }
+    val hotPages = (hotSongs.size + CLOUD_ARTIST_HOT_PAGE_SIZE - 1) / CLOUD_ARTIST_HOT_PAGE_SIZE
+    val hotPagerState = rememberPagerState(pageCount = { hotPages.coerceAtLeast(1) })
+    val hotFling = PagerDefaults.flingBehavior(state = hotPagerState)
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(hotPagerState) {
+        var lastPage = hotPagerState.currentPage
+        snapshotFlow { hotPagerState.currentPage }.collect { page ->
+            if (page != lastPage) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                lastPage = page
+            }
+        }
+    }
+    MiuixTheme(colors = darkThemeController.currentColors()) {
+    PageScaffold(topBar = {}) { padding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .miuixLayerBackdrop(miuixArtistBarBackdrop),
+            ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(artistBackdrop)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to tone,
+                            0.42f to lerp(tone, deepTone, 0.35f),
+                            0.78f to deepTone,
+                            1f to lerp(deepTone, Color(0xFF0A0C10), 0.42f),
+                        ),
+                    ),
+            ) {
+                if (!profile?.avatar.isNullOrBlank()) {
+                    // Soft blurred color wash extracted from the avatar — no zoomed portrait,
+                    // so the circular avatar stays the only recognizable image on the page.
+                    val glowColor = extractedColor?.copy(alpha = 0.62f) ?: tone.copy(alpha = 0.55f)
+                    // The radial gradient is already soft; skip a 72dp RenderEffect blur on a
+                    // 560dp full-width layer, which cost a GPU blur pass on every artist scroll.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(560.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        glowColor,
+                                        tone.copy(alpha = 0.42f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = 0.18f),
+                                    0.30f to tone.copy(alpha = 0.26f),
+                                    0.62f to deepTone.copy(alpha = 0.82f),
+                                    1f to deepTone,
+                                ),
+                            ),
+                    )
+                }
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollVertical(),
+                contentPadding = padding.adjustPadding(
+                    top = { maxOf(it, statusBarTop + 6.dp) },
+                    bottom = { maxOf(it, bottomContentPadding) + 16.dp },
+                ),
+                overscrollEffect = null,
+            ) {
+                item(key = "artist_back", contentType = "back") {
+                    CodaLiquidGlassIconButton(
+                        onClick = onBack,
+                        backdrop = artistBackdrop,
+                        size = 42.dp,
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                        content = {
                             Icon(
                                 imageVector = navigationBackIcon(),
                                 contentDescription = stringResource(R.string.back),
-                                modifier = Modifier.topBarIconSize(),
+                                modifier = Modifier.size(19.dp),
+                                tint = Color.White,
                             )
+                        },
+                    )
+                }
+                item(key = "artist_profile", contentType = "profile") {
+                    CloudArtistProfileHeader(
+                        artistId = artistId,
+                        name = artistName,
+                        avatar = profile?.avatar,
+                        description = profile?.description.orEmpty(),
+                        songCount = songCount,
+                        albumCount = albumCount,
+                        loading = profileLoading && profile == null,
+                        failed = profileFailed && profile == null,
+                        canPlay = playableTracks.isNotEmpty(),
+                        followed = followed,
+                        backdrop = artistBackdrop,
+                        onToggleFollow = toggleFollow,
+                        onRetry = { retryKey++ },
+                        onPlayAll = {
+                            if (playableTracks.isNotEmpty()) onTrackClick(playableTracks, 0)
+                        },
+                        onShuffle = {
+                            if (playableTracks.isNotEmpty()) onShufflePlay(playableTracks)
+                        },
+                    )
+                }
+                if (hotSongs.isNotEmpty()) {
+                    item(key = "artist_hot_header", contentType = "header") {
+                        CloudArtistSectionHeader(
+                            title = stringResource(R.string.cloud_artist_hot_songs),
+                            trailingContent = {
+                                ArtistHotPageDots(
+                                    pageCount = hotPages.coerceAtLeast(1),
+                                    currentPage = hotPagerState.currentPage,
+                                )
+                            },
+                        )
+                    }
+                    item(key = "artist_hot_pager", contentType = "hot_pager") {
+                        HorizontalPager(
+                            state = hotPagerState,
+                            flingBehavior = hotFling,
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((CLOUD_ARTIST_HOT_PAGE_SIZE * 68).dp),
+                        ) { page ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                hotSongs.chunked(CLOUD_ARTIST_HOT_PAGE_SIZE)
+                                    .getOrNull(page).orEmpty()
+                                    .forEachIndexed { index, track ->
+                                        val globalIndex = page * CLOUD_ARTIST_HOT_PAGE_SIZE + index
+                                        MusicTrackRow(
+                                            track = track,
+                                            isCurrent = isCurrent(track),
+                                            onClick = { onTrackClick(hotSongs, globalIndex) },
+                                            onMoreClick = { selectedTrack = track },
+                                            descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
+                                        )
+                                    }
+                            }
                         }
-                    },
-                )
-            }
-        },
-    ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEndHaptic()
-                .overScrollVertical(scrollBehavior = scrollBehavior)
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = padding.adjustPadding(
-                top = { it + 6.dp },
-                bottom = { maxOf(it, bottomContentPadding) + 16.dp },
-            ),
-            overscrollEffect = null,
-        ) {
-            item(key = "artist_profile", contentType = "profile") {
-                CloudArtistProfileHeader(
-                    artistId = artistId,
-                    name = artistName,
-                    avatar = profile?.avatar,
-                    description = profile?.description.orEmpty(),
-                    songCount = songCount,
-                    albumCount = albumCount,
-                    loading = profileLoading && profile == null,
-                    failed = profileFailed && profile == null,
-                    canPlay = playableTracks.isNotEmpty(),
-                    onRetry = { retryKey++ },
-                    onPlayAll = {
-                        if (playableTracks.isNotEmpty()) onTrackClick(playableTracks, 0)
-                    },
-                    onShuffle = {
-                        if (playableTracks.isNotEmpty()) onShufflePlay(playableTracks)
-                    },
-                )
-            }
-            if (hotSongs.isNotEmpty()) {
-                item(key = "artist_hot_header", contentType = "header") {
-                    CloudArtistSectionHeader(
-                        title = stringResource(R.string.cloud_artist_hot_songs),
-                    )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                 }
-                itemsIndexed(
-                    items = hotSongs,
-                    key = { index, track -> "hot:${track.contentUri}:$index" },
-                    contentType = { _, _ -> "track" },
-                ) { index, track ->
-                    MusicTrackRow(
-                        track = track,
-                        isCurrent = isCurrent(track),
-                        onClick = { onTrackClick(hotSongs, index) },
-                        onMoreClick = { selectedTrack = track },
-                        descriptionMode = MusicTrackDescriptionMode.ArtistAndAlbum,
-                    )
-                }
-            }
             if (albums.albums.isNotEmpty() || albums.loading || albums.failed) {
                 item(key = "artist_albums_header", contentType = "header") {
                     CloudArtistSectionHeader(
@@ -438,6 +654,38 @@ fun CloudArtistDetailScreen(
             }
         }
     }
+            if (artistStickyBar) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = artistStickyAlpha },
+                ) {
+                    TopBarBackdrop(backdrop = miuixArtistBarBackdrop) {
+                        TopAppBar(
+                            title = artistName,
+                            expandable = false,
+                            navigationIcon = {
+                                CodaLiquidGlassIconButton(
+                                    onClick = onBack,
+                                    backdrop = artistBackdrop,
+                                    size = 42.dp,
+                                    modifier = Modifier.padding(start = 16.dp),
+                                    content = {
+                                        Icon(
+                                            imageVector = navigationBackIcon(),
+                                            contentDescription = stringResource(R.string.back),
+                                            modifier = Modifier.size(19.dp),
+                                            tint = Color.White,
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            }
+    }
     if (selectedTrack != null) {
         CloudTrackActionsOverlay(
             track = selectedTrack,
@@ -445,6 +693,7 @@ fun CloudArtistDetailScreen(
             onAddToQueue = onAddToQueue,
             onAddToPlaylist = onAddToPlaylist,
         )
+    }
     }
 }
 
@@ -459,6 +708,9 @@ private fun CloudArtistProfileHeader(
     loading: Boolean,
     failed: Boolean,
     canPlay: Boolean,
+    followed: Boolean,
+    backdrop: Backdrop,
+    onToggleFollow: () -> Unit,
     onRetry: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
@@ -470,7 +722,7 @@ private fun CloudArtistProfileHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp),
+            .padding(top = 12.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CloudArtistAvatar(
@@ -481,10 +733,10 @@ private fun CloudArtistProfileHeader(
         )
         Text(
             text = name,
-            modifier = Modifier.padding(start = 24.dp, top = 14.dp, end = 24.dp),
+            modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 24.dp),
             style = MiuixTheme.textStyles.title1,
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -494,7 +746,7 @@ private fun CloudArtistProfileHeader(
                 modifier = Modifier.padding(top = 14.dp).size(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurface)
+                InfiniteProgressIndicator(color = Color.White)
             }
         } else {
             if (songCount > 0 || albumCount > 0) {
@@ -502,7 +754,7 @@ private fun CloudArtistProfileHeader(
                     text = stringResource(R.string.cloud_artist_stats, songCount, albumCount),
                     modifier = Modifier.padding(top = 6.dp),
                     style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = Color.White.copy(alpha = 0.78f),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -518,7 +770,7 @@ private fun CloudArtistProfileHeader(
                         )
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
+                    color = Color.White,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -531,7 +783,7 @@ private fun CloudArtistProfileHeader(
                     .fillMaxWidth()
                     .padding(start = 24.dp, top = 10.dp, end = 24.dp),
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = Color.White.copy(alpha = 0.82f),
                 textAlign = TextAlign.Center,
                 maxLines = if (introExpanded) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis,
@@ -549,47 +801,100 @@ private fun CloudArtistProfileHeader(
                         )
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     style = MiuixTheme.textStyles.button,
-                    color = MiuixTheme.colorScheme.primary,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(
+            ArtistGlassAction(
+                label = stringResource(R.string.cloud_liked_play_all),
+                icon = MiuixIcons.Symbol.Play.toImageVector(),
+                backdrop = backdrop,
+                enabled = canPlay,
+                emphasized = true,
                 onClick = onPlayAll,
+                modifier = Modifier.weight(1.25f),
+            )
+            ArtistGlassAction(
+                label = stringResource(R.string.cloud_liked_shuffle),
+                backdrop = backdrop,
                 enabled = canPlay,
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Icon(
-                    imageVector = MiuixIcons.Symbol.Play.toImageVector(),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.cloud_liked_play_all),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Button(
                 onClick = onShuffle,
-                enabled = canPlay,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(),
-            ) {
-                Text(
-                    text = stringResource(R.string.cloud_liked_shuffle),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            )
+            ArtistGlassAction(
+                label = if (followed) "已关注" else "+ 关注",
+                backdrop = backdrop,
+                emphasized = followed,
+                onClick = onToggleFollow,
+                modifier = Modifier.weight(0.8f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistGlassAction(
+    label: String,
+    backdrop: Backdrop,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    enabled: Boolean = true,
+    emphasized: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .codaLiquidGlass(
+                backdrop = backdrop,
+                cornerRadius = 24.dp,
+                tint = Color.White,
+                tintAlpha = (if (emphasized) 0.30f else 0.18f) + if (pressed) 0.10f else 0f,
+                blurRadius = 18.dp,
+                showHighlight = true,
+                enableLens = false,
+                enableVibrancy = false,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = Color.White,
                 )
+                Spacer(Modifier.width(5.dp))
             }
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -632,6 +937,7 @@ private fun CloudArtistSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     trailing: String? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -643,15 +949,48 @@ private fun CloudArtistSectionHeader(
             text = title,
             modifier = Modifier.weight(1f),
             style = MiuixTheme.textStyles.title4,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
         )
-        if (trailing != null) {
+        if (trailingContent != null) {
+            trailingContent()
+        } else if (trailing != null) {
             Text(
                 text = trailing,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = Color.White.copy(alpha = 0.72f),
                 maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistHotPageDots(
+    pageCount: Int,
+    currentPage: Int,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        repeat(pageCount) { index ->
+            val active = index == currentPage
+            val width by animateDpAsState(
+                targetValue = if (active) 16.dp else 6.dp,
+                animationSpec = tween(220),
+                label = "artistHotDotWidth",
+            )
+            val alpha by animateFloatAsState(
+                targetValue = if (active) 0.92f else 0.32f,
+                animationSpec = tween(220),
+                label = "artistHotDotAlpha",
+            )
+            Box(
+                modifier = Modifier
+                    .size(width, 6.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = alpha)),
             )
         }
     }

@@ -1,5 +1,6 @@
 package com.milu.cloud.music
 
+import android.util.Log
 import com.milu.cloud.api.CloudError
 import com.milu.cloud.api.CloudException
 import java.io.IOException
@@ -54,6 +55,20 @@ internal fun interface Transport {
 
     // App-protocol EAPI request used for phone sign-in (same approach as upstream MeloX-Android).
     suspend fun eapi(path: String, params: Map<String, String>, cookie: String): Reply = post(path, params, cookie)
+
+    // Public user profile is only served over the plain /api/v1/user/detail/{uid} route.
+    suspend fun userDetail(uid: Long, cookie: String): JSONObject =
+        throw CloudException(CloudError.Unavailable)
+
+    // Song/album comment feed with accurate replyCount per comment.
+    suspend fun commentFeed(
+        threadId: String,
+        sortType: Int,
+        cursor: Long,
+        offset: Int,
+        limit: Int,
+        cookie: String,
+    ): JSONObject = throw CloudException(CloudError.Unavailable)
 }
 
 internal class AccountApi(private val sessions: Sessions, private val transport: Transport) : NeteaseApi {
@@ -81,6 +96,7 @@ internal fun JSONObject.checked(): JSONObject {
         702, 8821, 8810, 8820, 8830, 8860, 10004, 10001, 10002, 10003 -> CloudError.SecurityBlocked
         else -> CloudError.InvalidResponse
     }
+    Log.w("CloudTransport", "API error code=$code message=${optString("message")}")
     throw CloudException(error)
 }
 
@@ -214,13 +230,53 @@ internal class WebTransport : Transport {
         catch (_: Exception) { throw CloudException(CloudError.InvalidResponse) }
     }
 
+    override suspend fun userDetail(uid: Long, cookie: String): JSONObject = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url("https://music.163.com/api/v1/user/detail/$uid")
+                .header("Referer", "https://music.163.com/")
+                .header("User-Agent", DESKTOP_USER_AGENT)
+                .header("Accept", "*/*")
+                .apply { if (cookie.isNotEmpty()) header("Cookie", cookie) }
+                .get().build()
+            execute(request, cookie).body
+        } catch (e: CancellationException) { throw e }
+        catch (e: CloudException) { throw e }
+        catch (_: IOException) { throw CloudException(CloudError.NetworkError) }
+        catch (_: Exception) { throw CloudException(CloudError.InvalidResponse) }
+    }
+
+    override suspend fun commentFeed(
+        threadId: String,
+        sortType: Int,
+        cursor: Long,
+        offset: Int,
+        limit: Int,
+        cookie: String,
+    ): JSONObject = post(
+        "/api/comment/resource/comments/get",
+        mapOf(
+            "threadId" to threadId,
+            "cursor" to cursor.toString(),
+            "offset" to offset.toString(),
+            "limit" to limit.toString(),
+            "sortType" to sortType.toString(),
+            "fontSize" to "0",
+        ),
+        cookie,
+    ).body.checked()
+
     private fun execute(request: Request, cookie: String): Reply = client.newCall(request).execute().use { response ->
         when (response.code) {
             401 -> throw CloudException(CloudError.LoginExpired)
             429 -> throw CloudException(CloudError.RateLimited)
             in 500..599 -> throw CloudException(CloudError.NetworkError)
         }
-        if (!response.isSuccessful) throw CloudException(CloudError.Unavailable)
+        if (!response.isSuccessful) {
+            val preview = response.body?.string().orEmpty().take(240)
+            Log.w("CloudTransport", "HTTP ${response.code} ${request.url}: $preview")
+            throw CloudException(CloudError.Unavailable)
+        }
         val json = JSONObject(response.body?.string().orEmpty())
         val updates = response.headers("Set-Cookie").joinToString(";") { it.substringBefore(';') }
         val merged = "$cookie;${json.optString("cookie")};$updates".normalized()

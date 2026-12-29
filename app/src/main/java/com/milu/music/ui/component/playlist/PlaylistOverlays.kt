@@ -40,7 +40,7 @@ import com.milu.music.model.MusicTrack
 import com.milu.music.ui.component.library.CloudPlaylistArtwork
 import com.milu.music.ui.component.library.PlaybackArtwork
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.glass.GlassCard as Card
+import com.milu.music.ui.screen.playlist.CodaLiquidGlassSheetCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTextField
@@ -115,6 +115,7 @@ fun PlaylistPickerOverlay(
         },
         enableWindowDim = true,
         progressiveBlur = true,
+        codaLiquidGlass = true,
         scrollOffset = { scrollState.value.toFloat() },
         onDismissRequest = onDismiss,
         onDismissFinished = {

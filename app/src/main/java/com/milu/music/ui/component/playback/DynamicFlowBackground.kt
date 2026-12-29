@@ -59,9 +59,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
-private const val DYNAMIC_FLOW_FRAME_INTERVAL_NANOS = 1_000_000_000L / 30
-internal const val DYNAMIC_FLOW_DEFAULT_SPEED_TENTHS = 10
-private const val DYNAMIC_FLOW_DEFAULT_BLUR = 60f
+// 24 fps is visually indistinguishable for a slow ambient wash and cuts CPU blur work by ~20%.
+private const val DYNAMIC_FLOW_FRAME_INTERVAL_NANOS = 1_000_000_000L / 24
+// Coda-style slow, gentle flow: 0.6x keeps the artwork-derived wash drifting calmly.
+internal const val DYNAMIC_FLOW_DEFAULT_SPEED_TENTHS = 6
+private const val DYNAMIC_FLOW_DEFAULT_BLUR = 48f
 private const val DYNAMIC_FLOW_FRAME_BUFFER_COUNT = 3
 private const val DYNAMIC_FLOW_MESH_COLUMNS = 5
 private const val DYNAMIC_FLOW_MESH_ROWS = 5
@@ -74,7 +76,7 @@ private const val DYNAMIC_FLOW_PREVIOUS_FRAME_ALPHA = 64
 private const val DYNAMIC_FLOW_HIGH_PRECISION_CHANNEL_SHIFT = 8
 private const val DYNAMIC_FLOW_HIGH_PRECISION_CHANNEL_MASK = 0xffffL
 internal const val DYNAMIC_FLOW_ARTWORK_SATURATION = 2.5f
-internal const val DYNAMIC_FLOW_BACKGROUND_DARKEN_AMOUNT = 0.25f
+internal const val DYNAMIC_FLOW_BACKGROUND_DARKEN_AMOUNT = 0.20f
 private val DynamicFlowFallbackColor = Color(0xFF242424)
 private val DynamicFlowLightFallbackColor = Color(0xFFF2F2F2)
 
@@ -1185,8 +1187,9 @@ private fun Color.toDynamicFlowAccent(): Color {
         (blue * 255f).toInt().coerceIn(0, 255),
         hsv,
     )
-    if (hsv[1] < 0.12f) return Color(0xFF4D72B8)
-    hsv[1] = hsv[1].coerceAtLeast(0.34f)
+    // Preserve the artwork's own hue/luminance: neutral covers become a soft neutral
+    // wash instead of a fixed blue, while colorful artwork keeps a richer tint.
+    hsv[1] = if (hsv[1] < 0.12f) 0.16f else hsv[1].coerceAtLeast(0.42f)
     hsv[2] = hsv[2].coerceIn(0.46f, 0.88f)
     return Color(AndroidColor.HSVToColor(hsv))
 }

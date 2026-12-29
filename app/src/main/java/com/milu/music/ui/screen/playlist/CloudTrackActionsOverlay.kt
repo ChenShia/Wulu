@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.glass.GlassCard as Card
+import com.milu.music.ui.screen.playlist.CodaLiquidGlassSheetCard as Card
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -84,6 +84,7 @@ internal fun CloudTrackActionsOverlay(
     val liked by remember(id, likes) { likes.changes.map { likes.liked(id) } }
         .collectAsStateWithLifecycle(initialValue = likes.liked(id))
     var info by remember(id) { mutableStateOf(false) }
+    var artistChoices by remember(id) { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
     val scope = androidx.compose.runtime.key(id) { rememberCoroutineScope() }
     val navigationBarBottomPadding = WindowInsets.navigationBars
         .asPaddingValues()
@@ -96,6 +97,19 @@ internal fun CloudTrackActionsOverlay(
                 val details = app.cloud.music.trackDetails(id) ?: error("Missing track")
                 ensureActive()
                 val path = if (album) "album" else "artist"
+                if (!album) {
+                    val candidates = details.artistIds
+                        .mapIndexed { index, artistId ->
+                            artistId to details.artists.getOrNull(index).orEmpty()
+                        }
+                        .filter { it.first > 0L }
+                    if (candidates.size > 1) {
+                        // Keep this overlay alive: onDismiss() removes the parent composable
+                        // and would destroy artistChoices before the picker can render.
+                        artistChoices = candidates
+                        return@launch
+                    }
+                }
                 val target = (if (album) details.albumId else details.artistIds.firstOrNull())
                     ?.takeIf { it > 0L } ?: error("Missing detail")
                 onDismiss()
@@ -122,10 +136,50 @@ internal fun CloudTrackActionsOverlay(
             onDismissRequest = { info = false },
         ) {}
     }
+    if (artistChoices.isNotEmpty()) {
+        OverlayBottomSheet(
+            show = true,
+            title = stringResource(R.string.participating_artists),
+            enableWindowDim = true,
+            codaLiquidGlass = true,
+            onDismissRequest = { artistChoices = emptyList() },
+        ) { headerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(headerPadding)
+                    .padding(bottom = navigationBarBottomPadding + 16.dp),
+            ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    artistChoices.forEach { (artistId, name) ->
+                        BasicComponent(
+                            title = name.ifBlank { "艺术家 $artistId" },
+                            onClick = {
+                                artistChoices = emptyList()
+                                onDismiss()
+                                val open = navigator?.openArtist
+                                if (open != null) {
+                                    open(artistId)
+                                } else {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://music.163.com/artist?id=$artistId"),
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
     OverlayBottomSheet(
         show = track != null,
         enableWindowDim = true,
         progressiveBlur = true,
+        codaLiquidGlass = true,
         scrollOffset = { actionsScrollState.value.toFloat() },
         headerBottomContent = {
             displayedTrack?.let { selected ->
@@ -168,12 +222,12 @@ internal fun CloudTrackActionsOverlay(
                 ) {
                     CloudAction(
                         icon = if (liked) {
-                            MiuixIcons.Symbol.FavoritesFill.toImageVector()
+                            com.milu.music.ui.component.CloudHeartFilled
                         } else {
-                            MiuixIcons.Symbol.Favorites.toImageVector()
+                            com.milu.music.ui.component.CloudHeartOutline
                         },
                         text = stringResource(if (liked) R.string.cloud_unlike else R.string.cloud_like),
-                        tint = if (liked) MiuixTheme.colorScheme.primary else null,
+                        tint = if (liked) com.milu.music.ui.component.CloudLikeRed else null,
                         onClick = { likes.toggle(id) },
                     )
                     OverlayDropdownMenu(

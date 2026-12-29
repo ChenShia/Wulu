@@ -555,6 +555,7 @@ internal fun PlayerSheetArtworkOverlay(
     modifier: Modifier = Modifier,
     circularArtwork: Boolean = false,
     squareArtwork: Boolean = false,
+    expandedCornerRadius: Dp = PLAYER_FULL_ARTWORK_CORNER_RADIUS,
 ) {
     if (!enabled || playback.currentItem == null ||
         !transition.separateArtworkOverlayReady || !transition.isTransitionActive
@@ -593,7 +594,7 @@ internal fun PlayerSheetArtworkOverlay(
     val expandedArtworkCornerRadius = when {
         circularArtwork -> with(density) { (target.width / 2f).toDp() }
         lyricsArtwork -> PORTRAIT_LYRICS_ARTWORK_CORNER_RADIUS
-        else -> PLAYER_FULL_ARTWORK_CORNER_RADIUS
+        else -> expandedCornerRadius
     }
     val artworkCornerRadius = lerp(
         collapsedArtworkCornerRadius.value * transition.overlayMiniPlayerScale,

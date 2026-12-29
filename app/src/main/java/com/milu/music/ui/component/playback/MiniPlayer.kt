@@ -74,6 +74,7 @@ import com.milu.music.ui.glass.glassShadow
 import com.milu.music.ui.MiniPlayerChrome
 import com.milu.music.ui.NORMAL_BAR_STROKE_ALPHA
 import com.milu.music.ui.component.animation.InteractiveHighlight
+import com.milu.music.ui.component.animation.rememberReducedMotion
 import com.milu.music.ui.component.library.PlaybackArtworkBlend
 import com.milu.music.ui.screen.playback.toArtworkBlend
 import com.milu.music.ui.component.liquid.miuixFloatingBarShadow
@@ -430,13 +431,14 @@ internal fun MiniPlayer(
                         minWidth = controlSize,
                         minHeight = controlSize,
                     ) {
+                        val reducedMotion = rememberReducedMotion()
                         AnimatedContent(
                             modifier = Modifier.graphicsLayer {
                                 scaleX = playPausePress.scale.value
                                 scaleY = playPausePress.scale.value
                             },
                             targetState = playback.playWhenReady,
-                            transitionSpec = { playerControlIconTransition() },
+                            transitionSpec = { playerControlIconTransition(reducedMotion) },
                             label = "miniPlayPauseIcon",
                         ) { playing ->
                             Icon(

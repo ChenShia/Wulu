@@ -76,6 +76,8 @@ import androidx.compose.ui.unit.dp
 import com.milu.music.R
 import com.milu.music.ui.component.BottomSearchAction
 import com.milu.music.model.BottomBarStyle
+import com.milu.music.model.BottomBarLabelMode
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.milu.music.ui.component.FixedPageBackgroundHost
 import com.milu.music.ui.component.GaussianBlurredBar
 import com.milu.music.ui.component.LocalCustomPageBackground
@@ -165,6 +167,7 @@ internal fun PlayerScaffold(
     persistedNavigationRailExpanded: Boolean = true,
     onNavigationRailExpandedChange: (Boolean) -> Unit = {},
     bottomBarStyle: BottomBarStyle,
+    bottomBarLabelMode: BottomBarLabelMode = BottomBarLabelMode.ICON_AND_TEXT,
     smallPlayerBar: Boolean,
     liquidGlassSupported: Boolean,
     isDark: Boolean,
@@ -194,17 +197,33 @@ internal fun PlayerScaffold(
     val songsLabel = stringResource(R.string.navigation_music)
     val libraryLabel = stringResource(R.string.navigation_library)
     val settingsLabel = stringResource(R.string.navigation_settings)
+    val showBarIcon = bottomBarLabelMode != BottomBarLabelMode.TEXT_ONLY
+    val showBarLabel = bottomBarLabelMode != BottomBarLabelMode.ICON_ONLY
     val navigationItems = remember(
         homeLabel,
         songsLabel,
         libraryLabel,
         settingsLabel,
+        showBarIcon,
+        showBarLabel,
     ) {
         listOf(
-            NavigationItem(label = homeLabel, icon = MiuixIcons.Symbol.HomeScreen.toImageVector()),
-            NavigationItem(label = songsLabel, icon = MiuixIcons.Symbol.Compass.toImageVector()),
-            NavigationItem(label = libraryLabel, icon = MiuixIcons.Symbol.Album1.toImageVector()),
-            NavigationItem(label = settingsLabel, icon = MiuixIcons.Symbol.AppSettings.toImageVector()),
+            NavigationItem(
+                label = homeLabel.takeIf { showBarLabel }.orEmpty(),
+                icon = MiuixIcons.Symbol.HomeScreen.toImageVector().takeIf { showBarIcon } ?: EmptyNavigationIcon,
+            ),
+            NavigationItem(
+                label = songsLabel.takeIf { showBarLabel }.orEmpty(),
+                icon = MiuixIcons.Symbol.Compass.toImageVector().takeIf { showBarIcon } ?: EmptyNavigationIcon,
+            ),
+            NavigationItem(
+                label = libraryLabel.takeIf { showBarLabel }.orEmpty(),
+                icon = MiuixIcons.Symbol.Album1.toImageVector().takeIf { showBarIcon } ?: EmptyNavigationIcon,
+            ),
+            NavigationItem(
+                label = settingsLabel.takeIf { showBarLabel }.orEmpty(),
+                icon = MiuixIcons.Symbol.AppSettings.toImageVector().takeIf { showBarIcon } ?: EmptyNavigationIcon,
+            ),
         )
     }
     val windowSize = adaptiveWindowSize()
@@ -767,6 +786,14 @@ private fun BasePlayerScaffold(
         }
     }
 }
+
+private val EmptyNavigationIcon = ImageVector.Builder(
+    name = "EmptyNavigationIcon",
+    defaultWidth = 0.dp,
+    defaultHeight = 0.dp,
+    viewportWidth = 1f,
+    viewportHeight = 1f,
+).build()
 
 private fun Modifier.refreshBackdropOnDraw(signal: (() -> Float)?): Modifier =
     if (signal == null) this else drawWithContent {

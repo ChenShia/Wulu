@@ -332,7 +332,7 @@ internal val PLAYER_PROGRESS_TO_PRIMARY_SPACING = 32.dp
 // 播放页控制区：主控制行下边缘到功能行上边缘的间距。
 internal val PLAYER_CONTROL_GROUP_SPACING = 20.dp
 // 播放页进度条区域：未触摸时实际指示条高度。
-internal val PLAYER_PROGRESS_IDLE_HEIGHT = 6.dp
+internal val PLAYER_PROGRESS_IDLE_HEIGHT = 9.dp
 // 播放页进度条区域：拖动进度条的触摸目标高度。
 internal val PLAYER_PROGRESS_TOUCH_HEIGHT = 24.dp
 // 播放页进度条区域：时间文本与实际指示条下边缘的间距。

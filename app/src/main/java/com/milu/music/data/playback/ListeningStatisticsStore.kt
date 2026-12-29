@@ -296,6 +296,15 @@ internal class ListeningStatisticsStore(context: Context) :
         }
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
+    fun observeTotalDurationMs() = revision.map {
+        readableDatabase.rawQuery(
+            "SELECT COALESCE(SUM(qualified_duration_seconds), 0) FROM listening",
+            null,
+        ).use { cursor ->
+            if (cursor.moveToFirst()) (cursor.getDouble(0) * 1_000.0).roundToLong() else 0L
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
     fun observe(
         range: ListeningRange,
         period: ListeningPeriod,

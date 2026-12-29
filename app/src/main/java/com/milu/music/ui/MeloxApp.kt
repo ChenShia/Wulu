@@ -175,13 +175,13 @@ import com.milu.music.ui.screen.home.CloudHomeListKind
 import com.milu.music.ui.screen.home.CloudHomeListScreen
 import com.milu.music.ui.screen.home.HomeAccountChip
 import com.milu.music.ui.screen.home.HomeScreen
-import com.milu.music.ui.screen.home.homeGreetingRes
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountKey
 import com.milu.music.ui.screen.home.rememberCloudHomeAccountNickname
 import com.milu.music.ui.screen.home.rememberCloudHomeRecommendations
 import com.milu.music.ui.screen.playlist.rememberCloudPlaylists
 import com.milu.music.ui.screen.playlist.CloudPlaylistsMessageCard
 import com.milu.music.ui.screen.playlist.CloudPlaylistsLoadingCard
+import com.milu.music.ui.screen.playback.CommentsSheet
 import com.milu.music.ui.screen.playback.FullPlayerHost
 import com.milu.music.ui.screen.playback.MiniPlayerHost
 import com.milu.music.ui.screen.playback.PlaybackArtworkPrefetchEffect
@@ -198,6 +198,7 @@ import com.milu.music.ui.screen.playlist.LocalCloudNavigator
 import com.milu.music.data.playlist.cloudPlaylistIdOrNull
 import com.milu.music.cloud.cloudTrackOrNull
 import com.milu.music.ui.screen.settings.SettingsScreen
+import com.milu.music.ui.screen.settings.HomeCardsSettingsScreen
 import com.milu.music.ui.screen.settings.ListeningStatisticsScreen
 import com.milu.music.ui.screen.settings.AboutScreen
 import com.milu.music.ui.screen.settings.AppUpdateDialog
@@ -300,9 +301,16 @@ fun MeloxApp(
     val systemDark = isSystemInDarkTheme()
     val isDark = isInDarkTheme(settings.themeMode)
     val immersiveArtwork = settings.coverShape == CoverShape.IMMERSIVE
-    val adaptiveFlow = !immersiveArtwork && settings.playbackBackgroundStyle == PlaybackBackgroundStyle.DYNAMIC_FLOW &&
+    val iosPlayer = settings.coverShape == CoverShape.IOS
+    // iOS (Apple Music / Flamingo) playback locks the artwork-tinted blurred background
+    // and dark chrome instead of inheriting the generic playback background preference.
+    val effectivePlaybackBackgroundStyle = if (iosPlayer) {
+        PlaybackBackgroundStyle.BLURRED_ARTWORK
+    } else settings.playbackBackgroundStyle
+    val adaptiveFlow = !immersiveArtwork && effectivePlaybackBackgroundStyle == PlaybackBackgroundStyle.DYNAMIC_FLOW &&
         settings.dynamicFlowStyle == DynamicFlowStyle.ADAPTIVE
-    val squarePlayerArtwork = settings.circularArtwork || settings.coverShape == CoverShape.ROUNDED_RECT
+    val squarePlayerArtwork = settings.circularArtwork ||
+        settings.coverShape == CoverShape.ROUNDED_RECT || iosPlayer
     val dynamicFlowBackgroundState = rememberDynamicFlowBackgroundState()
     // API level alone is insufficient: liquid glass also needs RuntimeShader support at runtime.
     val liquidGlassSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -399,6 +407,24 @@ fun MeloxApp(
         }
     }
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    var showComments by rememberSaveable { mutableStateOf(false) }
+    var commentsThreadId by rememberSaveable { mutableStateOf<String?>(null) }
+    var commentsTitle by rememberSaveable { mutableStateOf("评论") }
+    val openComments: (Long) -> Unit = { songId ->
+        commentsThreadId = "R_SO_4_$songId"
+        commentsTitle = "歌曲评论"
+        showComments = true
+    }
+    val openAlbumComments: (Long, String) -> Unit = { albumId, albumTitle ->
+        commentsThreadId = "R_AL_3_$albumId"
+        commentsTitle = "专辑评论 · $albumTitle"
+        showComments = true
+    }
+    val openPlaylistComments: (Long, String) -> Unit = { playlistId, playlistTitle ->
+        commentsThreadId = "R_PL_3_$playlistId"
+        commentsTitle = "歌单评论 · $playlistTitle"
+        showComments = true
+    }
     val playerTransition = rememberPlayerSheetTransitionState()
     val playerMounted by remember(playerTransition) {
         derivedStateOf(structuralEqualityPolicy()) { playerTransition.isMounted }
@@ -424,6 +450,7 @@ fun MeloxApp(
     val artworkItem = compactPlayback.currentItem
     val keepFullPlayerPrepared = playerTransition.fullPlayerHostMounted
     var playerContentBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // Playlist cover shared-element morph removed: it produced a stray floating cover frame.
     val sharedPlayerArtworkEnabled = compactPlayback.currentItem != null && playerTransition.sharedArtworkEnabled
     val miniPlayerContentLayer = rememberGraphicsLayer()
     val miniPlayerHighlightScope = rememberCoroutineScope()
@@ -459,6 +486,13 @@ fun MeloxApp(
     var cloudHomeListTitle by rememberSaveable { mutableStateOf("每日推荐") }
     var cloudHomeListTagId by rememberSaveable { mutableStateOf(0L) }
     var playlistParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
+    var artistParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
+    var albumParentRoute by rememberSaveable { mutableStateOf(AppRoute.ROOT) }
+    // Real visit history for cloud detail chains (artist ↔ album hops). The single
+    // parent vars overwrite each other when the user bounces between the two detail
+    // screens, which used to make back navigation ping-pong forever. Entries are
+    // (route, contentId) pairs unwound by popRoute; non-detail entry resets the chain.
+    val cloudDetailStack = remember { androidx.compose.runtime.mutableStateListOf<Pair<AppRoute, Long>>() }
     var playlistPickerTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
     var playlistPickerOnAdded by remember { mutableStateOf<(() -> Unit)?>(null) }
     var playlistCreateRequest by remember { mutableStateOf<PlaylistCreateRequest?>(null) }
@@ -615,7 +649,7 @@ fun MeloxApp(
     ) {
         val immersiveBackdrops = if (immersiveArtwork) rememberImmersiveArtworkBackdrops(isDark) else null
         val playbackArtworkResource = if (!immersiveArtwork && playerTransition.fullPlayerHostMounted) {
-            val blurred = settings.playbackBackgroundStyle == PlaybackBackgroundStyle.BLURRED_ARTWORK
+            val blurred = effectivePlaybackBackgroundStyle == PlaybackBackgroundStyle.BLURRED_ARTWORK
             rememberPlaybackArtworkResource(
                 contentUri = artworkItem?.contentUri.orEmpty(),
                 dateModifiedEpochSeconds = artworkItem?.dateModifiedEpochSeconds ?: 0L,
@@ -648,8 +682,8 @@ fun MeloxApp(
                 }
             }.value
         } else immersiveBackdrops?.fallback
-        val playerBackgroundDark = immersivePalette?.dark ?: usesDarkPlaybackBackground(
-            backgroundStyle = settings.playbackBackgroundStyle,
+        val playerBackgroundDark = immersivePalette?.dark ?: (iosPlayer || usesDarkPlaybackBackground(
+            backgroundStyle = effectivePlaybackBackgroundStyle,
             dynamicFlowDark = settings.dynamicFlowStyle.isDark(
                 systemDark = systemDark,
                 appDark = isDark,
@@ -657,17 +691,17 @@ fun MeloxApp(
             ),
             appDark = isDark,
             hasItem = artworkItem != null,
-        )
+        ))
         val statusBarUsesDarkMode = if (playerUsesFullPlayerStatusBar) playerBackgroundDark else isDark
         val navigationBarUsesDarkMode = if (
             playerUsesFullPlayerStatusBar &&
-                (immersiveArtwork || settings.playbackBackgroundStyle == PlaybackBackgroundStyle.DYNAMIC_FLOW ||
+                (immersiveArtwork || effectivePlaybackBackgroundStyle == PlaybackBackgroundStyle.DYNAMIC_FLOW ||
                     compactPlayback.currentItem == null)
         ) playerBackgroundDark else isDark
         PlaybackArtworkPrefetchEffect(
             playback = compactPlaybackState,
             includeBlurredArtwork = !immersiveArtwork &&
-                settings.playbackBackgroundStyle == PlaybackBackgroundStyle.BLURRED_ARTWORK,
+                effectivePlaybackBackgroundStyle == PlaybackBackgroundStyle.BLURRED_ARTWORK,
         )
 
         DisposableEffect(activity, navigationBarUsesDarkMode, statusBarUsesDarkMode) {
@@ -775,22 +809,82 @@ fun MeloxApp(
             playlistParentRoute = parentRoute
             currentRoute = AppRoute.PLAYLIST_DETAIL
         }
-        fun openCloudPlaylist(playlist: com.milu.cloud.api.CloudPlaylist, parent: AppRoute) {
-            cloudPlaylistTitle = playlist.title
-            openPlaylist(com.milu.music.data.playlist.cloudPlaylistKey(playlist.id), parent)
-        }
         val openCloudAlbum: (Long) -> Unit = { albumId ->
             if (albumId > 0L) {
+                when (currentRoute) {
+                    AppRoute.CLOUD_ARTIST_DETAIL ->
+                        cloudDetailStack.add(AppRoute.CLOUD_ARTIST_DETAIL to selectedCloudArtistId)
+                    AppRoute.CLOUD_ALBUM_DETAIL ->
+                        cloudDetailStack.add(AppRoute.CLOUD_ALBUM_DETAIL to selectedCloudAlbumId)
+                    else -> {
+                        cloudDetailStack.clear()
+                        albumParentRoute = currentRoute
+                    }
+                }
                 selectedCloudAlbumId = albumId
                 currentRoute = AppRoute.CLOUD_ALBUM_DETAIL
                 if (playerTransition.targetOpen) closePlayer()
             }
         }
+        fun openCloudPlaylist(playlist: com.milu.cloud.api.CloudPlaylist, parent: AppRoute) {
+            if (playlist.isAlbum) {
+                openCloudAlbum(playlist.id)
+                return
+            }
+            cloudPlaylistTitle = playlist.title
+            openPlaylist(com.milu.music.data.playlist.cloudPlaylistKey(playlist.id), parent)
+        }
         val openCloudArtist: (Long) -> Unit = { artistId ->
             if (artistId > 0L) {
+                when (currentRoute) {
+                    AppRoute.CLOUD_ARTIST_DETAIL ->
+                        cloudDetailStack.add(AppRoute.CLOUD_ARTIST_DETAIL to selectedCloudArtistId)
+                    AppRoute.CLOUD_ALBUM_DETAIL ->
+                        cloudDetailStack.add(AppRoute.CLOUD_ALBUM_DETAIL to selectedCloudAlbumId)
+                    else -> {
+                        cloudDetailStack.clear()
+                        artistParentRoute = currentRoute
+                    }
+                }
                 selectedCloudArtistId = artistId
                 currentRoute = AppRoute.CLOUD_ARTIST_DETAIL
                 if (playerTransition.targetOpen) closePlayer()
+            }
+        }
+        val openArtistByName: (String) -> Unit = { name ->
+            if (name.isNotBlank()) {
+                rootScope.launch {
+                    val application = context.applicationContext as MeloxApplication
+                    var target: Long? = null
+                    val songId = compactPlayback.currentItem?.mediaId?.cloudSongId()
+                    if (songId != null) {
+                        target = try {
+                            val detail = application.cloud.music.trackDetails(songId)
+                            detail?.artistIds
+                                ?.zip(detail.artists)
+                                ?.firstOrNull { it.second.equals(name, ignoreCase = true) }?.first
+                                ?: detail?.artistIds?.firstOrNull()
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    if (target == null || target <= 0L) {
+                        val keyword = name.split(" / ", " /", "/ ")
+                            .firstOrNull()
+                            .orEmpty()
+                            .trim()
+                        if (keyword.isNotEmpty()) {
+                            target = try {
+                                val artists = application.cloud.music.searchArtists(keyword, limit = 8).items
+                                artists.firstOrNull { it.name.equals(keyword, ignoreCase = true) }?.id
+                                    ?: artists.firstOrNull()?.id
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    }
+                    if (target != null && target > 0L) openCloudArtist(target)
+                }
             }
         }
         val openCurrentPlayer: () -> Unit = {
@@ -1047,6 +1141,7 @@ fun MeloxApp(
                             onShuffleTracks = viewModel::shuffleTracks,
                             onAddToQueue = viewModel::insertIntoQueue,
                             onAddToPlaylist = { track -> openPlaylistPicker(listOf(track)) },
+                            onOpenFollowedArtists = { currentRoute = AppRoute.CLOUD_FOLLOWED_ARTISTS },
                         )
                     }
                 }
@@ -1091,17 +1186,11 @@ fun MeloxApp(
                 CompositionLocalProvider(LocalRootPageWallpaperFixed provides true) {
                 when (page) {
                     HOME_TAB_INDEX -> PlayerPage(
-                        title = if (useSmallTopAppBar) homeTitle else stringResource(homeGreetingRes()),
+                        title = homeTitle,
                         outerPadding = outerPadding,
                         scrollBehavior = homeScrollBehavior,
                         useSmallTopAppBar = useSmallTopAppBar,
                         actions = {
-                            if (!asmrSpace) {
-                                HomeAccountChip(
-                                    nickname = rememberCloudHomeAccountNickname(),
-                                    onClick = { currentRoute = AppRoute.CLOUD },
-                                )
-                            }
                             IconButton(onClick = {
                                 homeSearchVisible = true
                                 homeSearchFocused = true
@@ -1203,6 +1292,8 @@ fun MeloxApp(
                                 },
                                 scrollBehavior = scrollBehavior,
                                 listState = homeListState,
+                                homeCardOrder = settings.homeCardOrder,
+                                homeCardHidden = settings.homeCardHidden,
                                 landscape = windowWidth > windowHeight,
                                 contentPadding = contentPadding,
                                 onSearchClick = {
@@ -1396,6 +1487,7 @@ fun MeloxApp(
                             liquidGlassSupported = liquidGlassSupported,
                             onBlurChange = viewModel::setBlurEnabled,
                             onBottomBarStyleChange = viewModel::setBottomBarStyle,
+                            onBottomBarLabelModeChange = viewModel::setBottomBarLabelMode,
                             onOpenThemeSettings = {
                                 themeSettingsListState.requestScrollToItem(0)
                                 themeSettingsScrollBehavior.state.heightOffset = 0f
@@ -1407,6 +1499,7 @@ fun MeloxApp(
                             },
                             onOpenCloud = { currentRoute = AppRoute.CLOUD },
                             onOpenLxSources = { currentRoute = AppRoute.LX_SOURCES },
+                            onOpenHomeCards = { currentRoute = AppRoute.HOME_CARDS },
                             onOpenAbout = { currentRoute = AppRoute.ABOUT },
                             onOpenPlaybackBehavior = { currentRoute = AppRoute.PLAYBACK_BEHAVIOR },
                             onOpenAudioOutput = { currentRoute = AppRoute.AUDIO_OUTPUT },
@@ -1449,7 +1542,11 @@ fun MeloxApp(
             currentRoute,
             currentRouteContentKey,
             playlistParentRoute,
+            artistParentRoute,
+            albumParentRoute,
             selectedPlaylistId,
+            cloudDetailStack.size,
+            cloudDetailStack.lastOrNull(),
         ) {
             val root = AppNavDestination(AppRoute.ROOT, depth = 0)
             val playlistStack = buildList {
@@ -1477,6 +1574,32 @@ fun MeloxApp(
                     AppNavDestination(currentRoute, depth = 2),
                 )
                 currentRoute == AppRoute.PLAYLIST_DETAIL -> playlistStack
+                currentRoute == AppRoute.CLOUD_ALBUM_DETAIL -> buildList {
+                    add(root)
+                    if (cloudDetailStack.isEmpty()) {
+                        if (albumParentRoute != AppRoute.ROOT) {
+                            add(AppNavDestination(route = albumParentRoute, depth = size))
+                        }
+                    } else {
+                        cloudDetailStack.forEach { (route, id) ->
+                            add(AppNavDestination(route = route, contentKey = id.toString(), depth = size))
+                        }
+                    }
+                    add(AppNavDestination(AppRoute.CLOUD_ALBUM_DETAIL, currentRouteContentKey, depth = size))
+                }
+                currentRoute == AppRoute.CLOUD_ARTIST_DETAIL -> buildList {
+                    add(root)
+                    if (cloudDetailStack.isEmpty()) {
+                        if (artistParentRoute != AppRoute.ROOT) {
+                            add(AppNavDestination(route = artistParentRoute, depth = size))
+                        }
+                    } else {
+                        cloudDetailStack.forEach { (route, id) ->
+                            add(AppNavDestination(route = route, contentKey = id.toString(), depth = size))
+                        }
+                    }
+                    add(AppNavDestination(AppRoute.CLOUD_ARTIST_DETAIL, currentRouteContentKey, depth = size))
+                }
                 currentRoute == AppRoute.ASMR_SCRIPT_VIEWER && scriptParentRoute != AppRoute.ROOT -> listOf(
                     root,
                     AppNavDestination(
@@ -1534,6 +1657,32 @@ fun MeloxApp(
                 playlistParentRoute == AppRoute.PLAYLISTS
             ) {
                 currentRoute = AppRoute.PLAYLISTS
+            } else if (currentRoute == AppRoute.CLOUD_ARTIST_DETAIL) {
+                // Unwind the real visit chain first; the parent vars only cover the
+                // first hop, so relying on them alone ping-pongs artist ↔ album.
+                val previous = cloudDetailStack.removeLastOrNull()
+                if (previous != null) {
+                    if (previous.first == AppRoute.CLOUD_ALBUM_DETAIL) {
+                        selectedCloudAlbumId = previous.second
+                    }
+                    currentRoute = previous.first
+                } else if (artistParentRoute != AppRoute.ROOT) {
+                    currentRoute = artistParentRoute
+                } else {
+                    currentRoute = AppRoute.ROOT
+                }
+            } else if (currentRoute == AppRoute.CLOUD_ALBUM_DETAIL) {
+                val previous = cloudDetailStack.removeLastOrNull()
+                if (previous != null) {
+                    if (previous.first == AppRoute.CLOUD_ARTIST_DETAIL) {
+                        selectedCloudArtistId = previous.second
+                    }
+                    currentRoute = previous.first
+                } else if (albumParentRoute != AppRoute.ROOT) {
+                    currentRoute = albumParentRoute
+                } else {
+                    currentRoute = AppRoute.ROOT
+                }
             } else {
                 currentRoute = AppRoute.ROOT
             }
@@ -1547,6 +1696,7 @@ fun MeloxApp(
                 when {
                     showEqualizer -> popRoute()
                     detailSelectionActive -> detailSelectionExitRequest += 1
+                    showComments -> showComments = false
                     showQueue -> showQueue = false
                     else -> popRoute()
                 }
@@ -1568,6 +1718,7 @@ fun MeloxApp(
                 showEqualizer = false
                 returnToPlayerFromEqualizer = false
                 if (navBackStack.size > 1) navBackStack.subList(1, navBackStack.size).clear()
+                cloudDetailStack.clear()
                 currentRoute = AppRoute.ROOT
             }
             playerPagerState.animateToPage(selectedTab)
@@ -1669,6 +1820,7 @@ fun MeloxApp(
                     val sidebarSelection = selectedSidebarShortcut(desiredNavBackStack, sidebarRoutes)
                     val pageScaffoldContent: @Composable () -> Unit = {
                     PlayerScaffold(
+                            bottomBarLabelMode = settings.bottomBarLabelMode,
                             playerNavigationOffset = {
                                 playerNavigationOffset(
                                     source = playerTransition.overlayMiniPlayerBounds,
@@ -1857,7 +2009,7 @@ fun MeloxApp(
                                 }
                                 BackHandler(
                                     enabled = !playerTransition.isMounted &&
-                                        !showQueue &&
+                                        !showQueue && !showComments &&
                                         !menuOwnsBack &&
                                         !settings.predictiveBackEnabled &&
                                         asmrHasLocalBack,
@@ -1867,7 +2019,7 @@ fun MeloxApp(
                                 PredictiveNavDisplay(
                                     backStack = navBackStack,
                                     predictiveBackEnabled =
-                                        settings.predictiveBackEnabled && !showQueue,
+                                        settings.predictiveBackEnabled && !showQueue && !showComments,
                                     backEnabled = !playerTransition.isMounted,
                                     menuOwnsBack = { menuOwnsBack },
                                     withinPageBackEnabled = (currentRoute == AppRoute.CLOUD_WEB && webBack.hasLocalBack) ||
@@ -1876,9 +2028,9 @@ fun MeloxApp(
                                     transitionStyle = settings.navigationTransitionStyle,
                                     isDark = isDark,
                                     onBack = {
-                                        if (currentRoute == AppRoute.CLOUD_WEB && !showQueue) webBack.back(navigateBack)
+                                        if (currentRoute == AppRoute.CLOUD_WEB && !showQueue && !showComments) webBack.back(navigateBack)
                                         else if (currentSearchAction?.searchOpen?.value == true) currentSearchAction.onClick.value()
-                                        else if (!showQueue && asmrHasLocalBack) consumeAsmrLocalBack()
+                                        else if (!showQueue && !showComments && asmrHasLocalBack) consumeAsmrLocalBack()
                                         else navigateBack()
                                     },
                                     modifier = Modifier.fillMaxSize(),
@@ -2117,6 +2269,7 @@ fun MeloxApp(
                                                             onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
                                                             onHighPrecisionOutputChange = viewModel::setHighPrecisionOutput,
                                                             onPlaybackPauseFadeChange = viewModel::setPlaybackPauseFade,
+                                                            onPlayerWeatherModeChange = viewModel::setPlayerWeatherMode,
                                                             trackTransitionPreferences = {
                                                                 com.milu.music.ui.screen.playback.TrackTransitionPreferences(
                                                                     settings.trackTransition,
@@ -2143,6 +2296,17 @@ fun MeloxApp(
                                                         onAudioCacheLimitMbChange =
                                                             viewModel::setAudioCacheLimitMb,
                                                     )
+
+                                                    AppRoute.HOME_CARDS -> {
+                                                        HomeCardsSettingsScreen(
+                                                            order = settings.homeCardOrder,
+                                                            hidden = settings.homeCardHidden,
+                                                            onOrderChange = viewModel::setHomeCardOrder,
+                                                            onHiddenChange = viewModel::setHomeCardHidden,
+                                                            onBack = navigateBack,
+                                                            contentPadding = PaddingValues(bottom = routeBottomPadding),
+                                                        )
+                                                    }
 
                                                     AppRoute.LX_SOURCES -> {
                                                         val app = context.applicationContext as com.milu.music.MeloxApplication
@@ -2207,6 +2371,8 @@ fun MeloxApp(
                                                             onShufflePlay = viewModel::shuffleTracks,
                                                             onAddToQueue = viewModel::insertIntoQueue,
                                                             onAddToPlaylist = { openPlaylistPicker(listOf(it)) },
+                                                            onOpenArtist = openCloudArtist,
+                                                            onOpenAlbumComments = openAlbumComments,
                                                             miniPlayerTop = miniPlayerTop,
                                                             playerContentBounds = playerContentBounds,
                                                         )
@@ -2227,6 +2393,14 @@ fun MeloxApp(
                                                             onAddToPlaylist = { openPlaylistPicker(listOf(it)) },
                                                             miniPlayerTop = miniPlayerTop,
                                                             playerContentBounds = playerContentBounds,
+                                                        )
+                                                    }
+
+                                                    AppRoute.CLOUD_FOLLOWED_ARTISTS -> {
+                                                        com.milu.music.ui.screen.library.CloudFollowedArtistsScreen(
+                                                            onBack = navigateBack,
+                                                            onArtistClick = openCloudArtist,
+                                                            bottomContentPadding = routeBottomPadding,
                                                         )
                                                     }
 
@@ -2305,7 +2479,11 @@ fun MeloxApp(
                                                         if (cloudId != null) {
                                                             CloudPlaylistDetailScreen(
                                                                 playlist = com.milu.cloud.api.CloudPlaylist(
-                                                                    cloudId, cloudPlaylistTitle, null, 0, false,
+                                                                    cloudId,
+                                                                    cloudPlaylistTitle,
+                                                                    null,
+                                                                    0,
+                                                                    cloudId == cloudLikedSongs.likedPlaylistId,
                                                                 ),
                                                                 currentTrackId = currentTrackId,
                                                                 currentTrackContentUri = compactPlayback.currentItem?.contentUri,
@@ -2317,6 +2495,7 @@ fun MeloxApp(
                                                                 onShufflePlay = viewModel::shuffleTracks,
                                                                 onAddToQueue = viewModel::insertIntoQueue,
                                                                 onAddToPlaylist = { openPlaylistPicker(listOf(it)) },
+                                                                onOpenPlaylistComments = openPlaylistComments,
                                                                 miniPlayerTop = miniPlayerTop,
                                                                 playerContentBounds = playerContentBounds,
                                                             )
@@ -2418,7 +2597,14 @@ fun MeloxApp(
                         }
                     }
                     val retainedScaffoldContent = com.milu.music.ui.navigation.rememberNavigationHostContent(pageScaffoldContent)
-                    retainedScaffoldContent()
+                    CompositionLocalProvider(
+                        com.milu.music.ui.screen.home.LocalPlaylistMorphLauncher provides { _, _ -> Unit },
+                        com.milu.music.ui.screen.home.LocalPlaylistMorphState provides
+                            com.milu.music.ui.screen.home.PlaylistMorphState(null, 0f),
+                        com.milu.music.ui.screen.home.LocalPlaylistCoverBoundsReporter provides { _, _ -> Unit },
+                    ) {
+                        retainedScaffoldContent()
+                    }
                     BackHandler(enabled = playerTransition.isMounted && !menuOwnsBack) {
                         if (!menuOwnsBack) closePlayer()
                     }
@@ -2447,7 +2633,7 @@ fun MeloxApp(
                             },
                             artistGroups = emptyList(),
                             playbackBackgroundStyle =
-                                settings.playbackBackgroundStyle,
+                                effectivePlaybackBackgroundStyle,
                             artworkResource = playbackArtworkResource,
                             dynamicFlowBackgroundState = dynamicFlowBackgroundState,
                             playbackBackgroundDark = playerBackgroundDark,
@@ -2490,6 +2676,9 @@ fun MeloxApp(
                             showLunaBeatEditor = settings.showLunaBeatEditor,
                             showSaltAudioEditor = settings.showSaltAudioEditor,
                             showSaltAudioAnalyzer = settings.showSaltAudioAnalyzer,
+                            vocalMixStrength = settings.vocalMixStrength,
+                            onVocalMixStrengthChange = viewModel::setVocalMixStrength,
+                            playerWeatherMode = settings.playerWeatherMode,
                             onDismiss = closePlayer,
                             onOpenEqualizer = {
                                 returnToPlayerFromEqualizer = true
@@ -2497,11 +2686,14 @@ fun MeloxApp(
                                 showEqualizer = true
                             },
                             onOpenQueue = { showQueue = true },
+                            onOpenComments = openComments,
                             onAddToPlaylist = { track ->
                                 openPlaylistPicker(listOf(track))
                             },
                             onGoToAlbum = { _ -> },
-                            onGoToArtist = { _ -> },
+                            onGoToArtist = { group ->
+                                group.name?.let(openArtistByName)
+                            },
                             backgroundLayer = fullPlayerBackgroundLayer,
                             contentLayer = fullPlayerContentLayer,
                             frameRecordingGeneration = frameRecordingGeneration,
@@ -2620,6 +2812,7 @@ fun MeloxApp(
                         enabled = sharedPlayerArtworkEnabled,
                         circularArtwork = settings.circularArtwork,
                         squareArtwork = squarePlayerArtwork,
+                        expandedCornerRadius = if (iosPlayer) 20.dp else 12.dp,
                     )
                 QueueSheetHost(
                     viewModel = viewModel,
@@ -2627,10 +2820,25 @@ fun MeloxApp(
                     show = showQueue,
                     onDismiss = { showQueue = false },
                 )
+                CommentsSheet(
+                    show = showComments,
+                    threadId = commentsThreadId,
+                    title = commentsTitle,
+                    repository = (context.applicationContext as MeloxApplication).cloud.comments,
+                    signedIn = cloudAccountKey.accountId != null,
+                    onRequireLogin = {
+                        showComments = false
+                        closePlayer()
+                        currentRoute = AppRoute.CLOUD
+                    },
+                    onDismiss = { showComments = false },
+                )
                 PlaylistPickerOverlay(
                     tracks = playlistPickerTracks,
                     playlists = playlistState.playlists,
-                    cloudPlaylists = if (cloudPlaylists.signedIn) cloudPlaylists.playlists else emptyList(),
+                    cloudPlaylists = if (cloudPlaylists.signedIn) {
+                        cloudPlaylists.playlists.filterNot { it.isAlbum }
+                    } else emptyList(),
                     onDismiss = {
                         playlistPickerTracks = null
                         playlistPickerOnAdded = null

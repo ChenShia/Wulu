@@ -7,7 +7,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.TargetBasedAnimation
@@ -32,10 +31,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,12 +42,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.BlendMode
@@ -78,10 +74,15 @@ import com.milu.music.R
 import com.milu.music.model.PlaybackMode
 import com.milu.music.model.PlaybackUiState
 import com.milu.music.ui.component.library.formatDuration
+import com.milu.music.ui.component.animation.TransitionText
 import com.milu.music.ui.component.playback.playerControlIconTransition
+import com.milu.music.ui.component.playback.MelismaPlayPauseSymbol
 import com.milu.music.ui.component.playback.PlayerTrackSkipButton
 import com.milu.music.ui.component.playback.rememberPlayerControlPressFeedback
 import com.milu.music.ui.component.playback.PlayerControlIconButton
+import com.milu.music.ui.component.playback.ElasticSliderRunner
+import com.milu.music.ui.component.playback.drawElasticSlider
+import com.milu.music.ui.component.playback.rememberElasticSliderState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -112,6 +113,10 @@ internal fun PlayerDetails(
     onOpenQualitySettings: () -> Unit,
     qualityLabel: String,
     onOpenSleepTimer: () -> Unit,
+    onOpenVocalSeparation: () -> Unit = {},
+    vocalSeparationActive: Boolean = false,
+    onWeatherSurfaceBounds: (androidx.compose.ui.geometry.Rect?) -> Unit = {},
+    onWeatherClear: () -> Unit = {},
     onOpenQueue: () -> Unit,
     onOpenTrackActions: () -> Unit,
     modifier: Modifier = Modifier,
@@ -122,6 +127,8 @@ internal fun PlayerDetails(
     secondaryControlsWidth: Dp = contentWidth,
     spacing: PlayerVerticalSpacing = PlayerVerticalSpacing(),
     positionMs: () -> Long = { playback.positionMs },
+    iosQualityBadge: String? = null,
+    iosSecondaryControls: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
 ) {
     val hasTrack = playback.currentItem != null
     val primaryControlColor = emphasisControlColor.copy(
@@ -149,6 +156,9 @@ internal fun PlayerDetails(
                 primaryControlSpacing = spacing.progressToPrimary,
                 onSeek = onSeek,
                 onPreviewPositionChange = onPreviewPositionChange,
+                onWeatherSurfaceBounds = onWeatherSurfaceBounds,
+                onWeatherClear = onWeatherClear,
+                badgeText = iosQualityBadge,
                 modifier = Modifier.width(contentWidth).zIndex(1f),
             )
             BoxWithConstraints(
@@ -206,7 +216,16 @@ internal fun PlayerDetails(
                 }
             }
             Spacer(Modifier.height(spacing.controlGroup))
-            Row(
+            if (iosSecondaryControls != null) {
+                Row(
+                    modifier = Modifier
+                        .width(secondaryControlsWidth)
+                        .playerChromeVisibility(!immersiveMode),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = iosSecondaryControls,
+                )
+            } else Row(
                 modifier = Modifier
                     .width(secondaryControlsWidth)
                     .playerChromeVisibility(!immersiveMode),
@@ -220,6 +239,25 @@ internal fun PlayerDetails(
                     onClick = onCyclePlaybackMode,
                 )
                 PlayerFunctionButton(
+                    onClick = onOpenQualitySettings,
+                    enabled = !immersiveMode,
+                ) {
+                    TransitionText(
+                        targetState = qualityLabel,
+                        label = "playerQualityLabel",
+                    ) { label ->
+                        Text(
+                            text = label,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            style = MiuixTheme.textStyles.footnote1,
+                            fontWeight = FontWeight.Medium,
+                            color = secondaryControlColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                PlayerFunctionButton(
                     onClick = onOpenSleepTimer,
                     enabled = !immersiveMode,
                 ) {
@@ -231,35 +269,16 @@ internal fun PlayerDetails(
                     )
                 }
                 PlayerFunctionButton(
-                    onClick = onOpenQualitySettings,
+                    onClick = onOpenVocalSeparation,
                     enabled = !immersiveMode,
                 ) {
-                    Text(
-                        text = qualityLabel,
-                        modifier = Modifier.padding(horizontal = 6.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = secondaryControlColor,
-                        maxLines = 1,
-                        softWrap = false,
+                    Icon(
+                        imageVector = MiuixIcons.Symbol.SoundWave.toImageVector(),
+                        contentDescription = stringResource(R.string.vocal_sep_title),
+                        modifier = Modifier.size(28.dp),
+                        tint = if (vocalSeparationActive) MiuixTheme.colorScheme.primary else secondaryControlColor,
                     )
                 }
-                PlayerIconButton(
-                    icon = MiuixIcons.Symbol.Playlist.toImageVector(),
-                    description = stringResource(R.string.open_queue),
-                    size = 28.dp,
-                    tint = secondaryControlColor,
-                    enabled = !immersiveMode,
-                    onClick = onOpenQueue,
-                )
-                PlayerIconButton(
-                    icon = MiuixIcons.Symbol.More.toImageVector(),
-                    description = stringResource(R.string.track_actions),
-                    size = 28.dp,
-                    tint = secondaryControlColor,
-                    enabled = !immersiveMode,
-                    onClick = onOpenTrackActions,
-                )
             }
         }
     }
@@ -322,7 +341,7 @@ internal fun AnimatedPlayPauseButton(
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
 ) {
-    val press = rememberPlayerControlPressFeedback(enabled)
+    val press = rememberPlayerControlPressFeedback(enabled, pressedScale = 0.56f)
     PlayerControlIconButton(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -332,24 +351,15 @@ internal fun AnimatedPlayPauseButton(
         minWidth = touchSize,
         minHeight = touchSize,
     ) {
-        AnimatedContent(
+        MelismaPlayPauseSymbol(
+            playWhenReady = playWhenReady,
+            tint = tint,
+            iconSize = iconSize,
             modifier = Modifier.graphicsLayer {
                 scaleX = press.scale.value
                 scaleY = press.scale.value
             },
-            targetState = playWhenReady,
-            transitionSpec = { playerControlIconTransition() },
-            label = "playPauseIcon",
-        ) { playing ->
-            Icon(
-                painter = painterResource(
-                    if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                ),
-                contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                modifier = Modifier.size(iconSize),
-                tint = tint,
-            )
-        }
+        )
     }
 }
 
@@ -381,16 +391,8 @@ private fun PlaybackModeButton(
     }
 }
 
-private val PlayerProgressPressedHeight = 12.dp
-private val PlayerProgressStartCap = RoundedCornerShape(
-    topStart = CornerSize(50), topEnd = CornerSize(0),
-    bottomStart = CornerSize(50), bottomEnd = CornerSize(0),
-)
-private val PlayerProgressEndCap = RoundedCornerShape(
-    topStart = CornerSize(0), topEnd = CornerSize(50),
-    bottomStart = CornerSize(0), bottomEnd = CornerSize(50),
-)
-private val PlayerProgressGlowOutsets = LayerOutsets(left = 52.dp, top = 44.dp, right = 52.dp, bottom = 44.dp)
+private val PlayerProgressPressedHeight = 15.dp
+private val PlayerProgressElasticOutsets = LayerOutsets(left = 56.dp, top = 44.dp, right = 56.dp, bottom = 44.dp)
 private val PlayerProgressHeightSpring = spring<Dp>(dampingRatio = 0.85f, stiffness = 550f)
 private val PlayerProgressGlowDurationMillis = (
     TargetBasedAnimation(
@@ -414,6 +416,9 @@ private fun PlayerProgress(
     primaryControlSpacing: Dp,
     onSeek: (Long) -> Unit,
     onPreviewPositionChange: (Long?) -> Unit,
+    onWeatherSurfaceBounds: (androidx.compose.ui.geometry.Rect?) -> Unit = {},
+    onWeatherClear: () -> Unit = {},
+    badgeText: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
@@ -457,21 +462,25 @@ private fun PlayerProgress(
         }
     }
     val unavailableTime = stringResource(R.string.player_time_unavailable)
-    val indicatorHeight = animateDpAsState(
-        targetValue = if (isSeeking) PlayerProgressPressedHeight else PLAYER_PROGRESS_IDLE_HEIGHT,
-        animationSpec = PlayerProgressHeightSpring,
-        label = "playerProgressPressedHeight",
+    val elastic = rememberElasticSliderState(
+        thickness = PLAYER_PROGRESS_IDLE_HEIGHT,
+        activeThickness = PlayerProgressPressedHeight,
+        maxStretch = 48.dp,
+        bounce = 0.5f,
+        restOpacity = 1f,
     )
-    val useIdleTrack by remember(indicatorHeight, isSeeking) {
-        derivedStateOf { !isSeeking && indicatorHeight.value == PLAYER_PROGRESS_IDLE_HEIGHT }
+    ElasticSliderRunner(elastic)
+    val displayedProgressFraction = progress()
+    LaunchedEffect(displayedProgressFraction) {
+        elastic.syncFraction(displayedProgressFraction)
     }
     Box(
         modifier = modifier
             .playerChromeVisibility(
                 visible = interactive,
-                drawingOutsets = { alpha ->
-                    // The chrome fade can also place time labels outside the layer bounds.
-                    if (glow != null || (alpha > 0f && alpha < 1f)) PlayerProgressGlowOutsets else LayerOutsets.Zero
+                drawingOutsets = { _ ->
+                    // Elastic overscroll and the smart-transition glow both extend outside the bar.
+                    PlayerProgressElasticOutsets
                 },
             )
             .fillMaxWidth()
@@ -481,12 +490,18 @@ private fun PlayerProgress(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PLAYER_PROGRESS_TOUCH_HEIGHT)
+                .onGloballyPositioned { coordinates ->
+                    val root = coordinates.findRootCoordinates()
+                    onWeatherSurfaceBounds(root.localBoundingBoxOf(sourceCoordinates = coordinates, clipBounds = false))
+                }
                 .semantics {
                     progressBarRangeInfo = ProgressBarRangeInfo(semanticProgress.value, 0f..1f)
                     if (interactionEnabled) {
                         setProgress { targetProgress ->
                             hiddenGlowId = currentSmartTransitionId
-                            seekPositionMs = (targetProgress.coerceIn(0f, 1f).toDouble() * safeDuration).roundToLong()
+                            val fraction = targetProgress.coerceIn(0f, 1f)
+                            elastic.commitFraction(fraction)
+                            seekPositionMs = (fraction.toDouble() * safeDuration).roundToLong()
                             currentOnSeek(seekPositionMs)
                             true
                         }
@@ -496,9 +511,11 @@ private fun PlayerProgress(
                     if (!interactionEnabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val trackWidth = size.width.coerceAtLeast(1).toFloat()
                         val anchorPositionMs = currentPositionMs().coerceIn(0L, safeDuration)
                         seekPositionMs = anchorPositionMs
                         isSeeking = true
+                        elastic.beginGesture(trackWidth)
                         down.consume()
                         var isDragging = false
                         var committedDrag = false
@@ -521,6 +538,7 @@ private fun PlayerProgress(
                                     )
                                 } else null
                                 if (!change.pressed) {
+                                    if (!isDragging) onWeatherClear()
                                     val elapsed = change.uptimeMillis - down.uptimeMillis
                                     val target = dragTarget ?: if (elapsed < viewConfiguration.longPressTimeoutMillis) {
                                         playerProgressSeekPosition(
@@ -531,13 +549,19 @@ private fun PlayerProgress(
                                     if (target != null) {
                                         hiddenGlowId = currentSmartTransitionId
                                         committedDrag = isDragging
+                                        elastic.commitFraction(target.toFloat() / safeDuration.toFloat())
                                         currentOnSeek(target)
                                     }
                                     break
                                 }
                                 if (dragTarget != null) {
-                                    seekPositionMs = dragTarget
-                                    currentOnPreviewPositionChange(dragTarget)
+                                    // Keep the unclamped ratio so pulling past either end drives the rubber band.
+                                    val rawFraction = anchorPositionMs.toFloat() / safeDuration.toFloat() +
+                                        (horizontalDistance / size.width.toFloat().coerceAtLeast(1f)) *
+                                        if (rtl) -1f else 1f
+                                    elastic.dragToFraction(rawFraction, trackWidth)
+                                    seekPositionMs = (elastic.targetFraction.toDouble() * safeDuration).roundToLong()
+                                    currentOnPreviewPositionChange(seekPositionMs)
                                 }
                                 change.consume()
                             }
@@ -546,6 +570,7 @@ private fun PlayerProgress(
                                 currentOnPreviewPositionChange(null)
                             }
                             isSeeking = false
+                            elastic.endGesture()
                         }
                     }
                 },
@@ -553,60 +578,32 @@ private fun PlayerProgress(
         ) {
             val foreground = if (enabled) indicatorColor else indicatorColor.copy(alpha = indicatorColor.alpha * 0.6f)
             val background = indicatorColor.copy(alpha = 0.3f)
-            if (useIdleTrack) {
-                // The start cap is fixed by the clip. Only move the recorded end cap on playback ticks.
-                Box(
-                    Modifier.fillMaxWidth()
-                        .height(PLAYER_PROGRESS_IDLE_HEIGHT)
-                        .background(background, CircleShape)
-                        .clip(PlayerProgressStartCap),
-                ) {
-                    Spacer(
-                        Modifier.matchParentSize()
-                            .graphicsLayer {
-                                val travel = (size.width - size.height).coerceAtLeast(0f)
-                                translationX = (if (rtl) 1f else -1f) * travel * (1f - progress())
-                            }
-                            .background(foreground, PlayerProgressEndCap),
-                    )
-                }
-            } else {
-                Spacer(
-                    Modifier.matchParentSize()
-                        .graphicsLayer()
-                        .drawBehind {
-                            if (size.isEmpty()) return@drawBehind
-                            val height = indicatorHeight.value.roundToPx().toFloat()
-                            val top = ((size.height - height) / 2f).roundToInt().toFloat()
-                            val corner = CornerRadius(height / 2f)
-                            val cap = height.coerceAtMost(size.width)
-                            val filled = cap + (size.width - cap) * progress()
-                            drawRoundRect(background, Offset(0f, top), Size(size.width, height), corner)
-                            drawRoundRect(
-                                foreground,
-                                Offset(if (rtl) size.width - filled else 0f, top),
-                                Size(filled, height),
-                                corner,
-                            )
-                        },
-                )
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && glow != null) {
-                Spacer(
-                    Modifier.matchParentSize()
-                        .graphicsLayer { outsets = PlayerProgressGlowOutsets }
-                        .drawBehind {
-                            glow.draw(
-                                scope = this,
-                                progress = progress(),
-                                trackHeight = indicatorHeight.value.roundToPx().toFloat(),
-                                alpha = glowAlpha.value,
-                                tint = indicatorColor,
-                                rtl = rtl,
-                            )
-                        },
-                )
-            }
+            Spacer(
+                Modifier.matchParentSize()
+                    .graphicsLayer {
+                        outsets = LayerOutsets(left = 56.dp, right = 56.dp)
+                    }
+                    .drawBehind {
+                        drawElasticSlider(
+                            state = elastic,
+                            activeColor = foreground,
+                            trackColor = background,
+                            rtl = rtl,
+                            onDrawGlow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && glow != null) {
+                                { motion, trackHeight ->
+                                    glow.draw(
+                                        scope = this,
+                                        progress = motion.fraction.coerceIn(0f, 1f),
+                                        trackHeight = trackHeight,
+                                        alpha = glowAlpha.value,
+                                        tint = indicatorColor,
+                                        rtl = rtl,
+                                    )
+                                }
+                            } else null,
+                        )
+                    },
+            )
         }
         Row(
             modifier = Modifier
@@ -624,6 +621,32 @@ private fun PlayerProgress(
                 style = MiuixTheme.textStyles.footnote1,
                 color = labelColor,
             )
+        }
+        if (!badgeText.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset(y = PLAYER_PROGRESS_LABEL_OFFSET),
+                contentAlignment = Alignment.Center,
+            ) {
+                TransitionText(
+                    targetState = badgeText,
+                    label = "playerIosQualityBadge",
+                ) { badge ->
+                    Text(
+                        text = badge,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = labelColor,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .background(
+                                color = labelColor.copy(alpha = 0.14f),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+                            )
+                            .padding(horizontal = 7.dp, vertical = 1.dp),
+                    )
+                }
+            }
         }
     }
 }
