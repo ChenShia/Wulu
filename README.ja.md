@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/Melox-icon.png" alt="弥乐 Miuix アイコン" width="96"><br>
+<img src="assets/Melox-icon.png" alt="呜噜アイコン" width="96"><br>
 
-# 弥乐 Miuix
+# 呜噜
 
 #### <a href="https://github.com/Inefy-03/Melox">觅律 Melox</a> をベースにした Android 音楽プレイヤー（<a href="https://github.com/compose-miuix-ui/miuix">Miuix</a> デザイン、NetEase Cloud Music 連携）
 
@@ -19,7 +19,7 @@ Language: [中文](./README.md) | [English](./README.en.md) | **日本語**
 
 ## 概要
 
-弥乐 Miuix は [觅律 Melox](https://github.com/Inefy-03/Melox) のフォークです。再生画面、歌詞、Miuix UI を引き継ぎ、[弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) を参考に NetEase Cloud Music のオンライン機能を追加しています。このブランチはオンライン専用プレイヤーであり、ローカル音源のスキャンや再生は含みません。
+呜噜は [觅律 Melox](https://github.com/Inefy-03/Melox) のフォークです。再生画面、歌詞、Miuix UI を引き継ぎ、[弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) を参考に NetEase Cloud Music のオンライン機能を追加しています。このブランチはオンライン専用プレイヤーであり、ローカル音源のスキャンや再生は含みません。
 
 アプリケーション ID は `com.milu.music` で、元の Melox と別アプリとして共存できます。
 

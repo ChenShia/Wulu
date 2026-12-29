@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/Melox-icon.png" alt="Melox Miuix icon" width="96"><br>
+<img src="assets/Melox-icon.png" alt="Wulu app icon" width="96"><br>
 
-# Melox Miuix
+# Wulu
 
 #### An Android music player fork of <a href="https://github.com/Inefy-03/Melox">Melox (觅律)</a> with <a href="https://github.com/compose-miuix-ui/miuix">Miuix</a> design and NetEase Cloud Music integration
 
@@ -19,7 +19,7 @@ Language: [中文](./README.md) | **English** | [日本語](./README.ja.md)
 
 ## About
 
-Melox Miuix is a fork of [Melox (觅律)](https://github.com/Inefy-03/Melox). It keeps the player/lyrics screens and the Miuix design system, and adds NetEase Cloud Music features inspired by [MeloX (弥乐)](https://github.com/MeloX-Third/MeloX-Android). This branch is a cloud-only player: it does not scan or play local audio files.
+Wulu is a fork of [Melox (觅律)](https://github.com/Inefy-03/Melox). It keeps the player/lyrics screens and the Miuix design system, and adds NetEase Cloud Music features inspired by [MeloX (弥乐)](https://github.com/MeloX-Third/MeloX-Android). This branch is a cloud-only player: it does not scan or play local audio files.
 
 The fork uses its own application ID (`com.milu.music`), so it can be installed alongside the original Melox app without overwriting its data.
 

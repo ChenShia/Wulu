@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/Melox-icon.png" alt="弥乐 Miuix 应用图标" width="96"><br>
+<img src="assets/Melox-icon.png" alt="呜噜应用图标" width="96"><br>
 
-# 弥乐 Miuix
+# 呜噜
 
 #### 基于 <a href="https://github.com/Inefy-03/Melox">觅律 Melox</a> 的 Android 音乐播放器分支，采用 <a href="https://github.com/compose-miuix-ui/miuix">Miuix</a> 设计，并集成网易云音乐在线功能
 
@@ -19,7 +19,7 @@ Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
 
 ## 项目简介
 
-弥乐 Miuix 是 [觅律 Melox](https://github.com/Inefy-03/Melox) 的一个分支，保留其播放页、歌词与 Miuix 界面体系，并参考 [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) 接入了网易云音乐在线能力。本分支为纯在线播放器，不包含本地音乐扫描与本地文件播放。
+呜噜是 [觅律 Melox](https://github.com/Inefy-03/Melox) 的一个分支，保留其播放页、歌词与 Miuix 界面体系，并参考 [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) 接入了网易云音乐在线能力。本分支为纯在线播放器，不包含本地音乐扫描与本地文件播放。
 
 与觅律使用不同的应用包名（`com.milu.music`），因此可与觅律同时安装，互不覆盖数据。
 
