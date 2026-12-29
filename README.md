@@ -56,7 +56,7 @@ Release 构建需要在 `local.properties` 中配置签名信息（`melox.keysto
 
 ## 致谢
 
-本项目基于以下项目与工作，感谢所有贡献者：
+本产品参考了弥乐（[MeloX-Third/MeloX-Android](https://github.com/MeloX-Third/MeloX-Android)）与觅律 Melox，并基于以下项目与工作，感谢所有贡献者：
 
 - [觅律 Melox](https://github.com/Inefy-03/Melox) - 播放器基础与 Miuix 界面
 - [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) - 网易云音乐账号、搜索、播放解析、歌词与首页布局参考

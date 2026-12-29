@@ -56,6 +56,8 @@ GitHub Actions（`.github/workflows/milu-baseline.yml`）でビルドします�
 
 ## クレジット
 
+本製品は弥乐（[MeloX-Third/MeloX-Android](https://github.com/MeloX-Third/MeloX-Android)）および觅律 Melox を参考にしています。以下の方々にも感謝します：
+
 - [觅律 Melox](https://github.com/Inefy-03/Melox) - ベースとなるプレイヤーと Miuix UI
 - [弥乐 MeloX](https://github.com/MeloX-Third/MeloX-Android) - NetEase Cloud Music 連携とホームレイアウトの参考
 - [Miuix](https://github.com/compose-miuix-ui/miuix) - UI コンポーネント

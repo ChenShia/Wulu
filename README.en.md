@@ -56,6 +56,8 @@ Release builds require signing entries in `local.properties` and a commit messag
 
 ## Credits
 
+This product is inspired by MeloX (弥乐, [MeloX-Third/MeloX-Android](https://github.com/MeloX-Third/MeloX-Android)) and Melox (觅律), and builds on the following projects:
+
 - [Melox (觅律)](https://github.com/Inefy-03/Melox) - base player and Miuix UI
 - [MeloX (弥乐)](https://github.com/MeloX-Third/MeloX-Android) - NetEase Cloud Music integration and home layout reference
 - [Miuix](https://github.com/compose-miuix-ui/miuix) - UI components and design system
