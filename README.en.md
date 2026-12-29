@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/Melox-icon.png" alt="Wulu app icon" width="96"><br>
+<img src="assets/Wulu-icon.png" alt="Wulu app icon" width="96"><br>
 
 # Wulu
 

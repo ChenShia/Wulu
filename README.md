@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/Melox-icon.png" alt="呜噜应用图标" width="96"><br>
+<img src="assets/Wulu-icon.png" alt="呜噜应用图标" width="96"><br>
 
 # 呜噜
 
