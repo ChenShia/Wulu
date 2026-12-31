@@ -40,9 +40,9 @@ Language: [中文](./README.md) | [English](./README.en.md) | **日本語**
 
 ## ダウンロード
 
-- [Releases](https://github.com/obihs2501/Melox-Miuix/releases)
-- APK 名：`MiluMiuix-<バージョン>-arm64-v8a-release.apk`
-- 現在のバージョン：`2.2.1`
+- [Releases](https://github.com/ChenShia/Wulu/releases)
+- APK 名：`Wulu-<バージョン>-arm64.apk`
+- 現在のバージョン：`2.2.13`
 
 ## ビルド
 
