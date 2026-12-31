@@ -40,9 +40,9 @@ Language: **中文** | [English](./README.en.md) | [日本語](./README.ja.md)
 
 ## 下载与安装
 
-- 下载地址：[Releases](https://github.com/obihs2501/Melox-Miuix/releases)
-- 安装包命名：`MiluMiuix-<版本>-arm64-v8a-release.apk`
-- 当前版本：`2.2.1`
+- 下载地址：[Releases](https://github.com/ChenShia/Wulu/releases)
+- 安装包命名：`Wulu-<版本>-arm64.apk`
+- 当前版本：`2.2.13`
 
 ## 从源码构建
 
