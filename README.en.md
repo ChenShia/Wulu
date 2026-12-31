@@ -40,9 +40,9 @@ The fork uses its own application ID (`com.milu.music`), so it can be installed 
 
 ## Download
 
-- [Releases](https://github.com/obihs2501/Melox-Miuix/releases)
-- APK name: `MiluMiuix-<version>-arm64-v8a-release.apk`
-- Current version: `2.2.1`
+- [Releases](https://github.com/ChenShia/Wulu/releases)
+- APK name: `Wulu-<version>-arm64.apk`
+- Current version: `2.2.13`
 
 ## Build
 
